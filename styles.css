@@ -1,0 +1,512 @@
+/* =========================================================================
+   GanZhi Calendar (公历 / 节气干支双模日历) - Obsidian 原生主题自适应样式
+   兼容深色模式 (Dark) 与浅色模式 (Light)
+   ========================================================================= */
+
+.gz-setting-callout {
+  padding: 10px 14px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+  border-left: 3px solid var(--interactive-accent);
+  color: var(--text-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+/* 顶部双模输出切换控件 */
+.gz-calendar-widget {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  user-select: none;
+}
+
+.gz-mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+}
+
+.gz-mode-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: auto !important;
+  padding: 6px 8px !important;
+  border-radius: 6px !important;
+  border: 1px solid transparent !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: all 0.15s ease;
+}
+
+.gz-mode-btn:hover {
+  background-color: var(--background-modifier-hover) !important;
+}
+
+.gz-mode-btn.is-active {
+  background-color: var(--interactive-accent) !important;
+  color: var(--text-on-accent) !important;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.16) !important;
+}
+
+.gz-mode-label {
+  font-size: 11px;
+  font-weight: 600;
+  opacity: 0.85;
+}
+
+.gz-mode-preview {
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.3px;
+}
+
+/* 年月导航栏 */
+.gz-nav-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px;
+}
+
+.gz-nav-group {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+.gz-nav-icon-btn,
+.gz-today-btn {
+  height: 28px !important;
+  min-width: 26px;
+  padding: 0 6px !important;
+  font-size: 13px;
+  border-radius: 6px !important;
+  cursor: pointer;
+}
+
+.gz-today-btn {
+  font-weight: 600;
+  color: var(--interactive-accent);
+}
+
+.gz-nav-selectors {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.gz-select {
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  background-color: var(--background-primary);
+  border: 1px solid var(--background-modifier-border);
+  color: var(--text-normal);
+  cursor: pointer;
+}
+
+/* 干支年柱/月柱/日柱与节气横幅 */
+.gz-sub-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 5px 8px;
+  border-radius: 6px;
+  background-color: var(--background-secondary);
+  font-size: 12px;
+}
+
+.gz-sub-pillars {
+  font-weight: 600;
+  color: var(--text-normal);
+}
+
+.gz-sub-lunar {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--text-muted);
+  font-size: 11.5px;
+}
+
+.gz-jieqi-badge {
+  display: inline-block;
+  padding: 1px 6px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-weight: 600;
+  background-color: var(--background-modifier-hover);
+  color: var(--text-accent);
+}
+
+.gz-jieqi-badge.is-boundary {
+  background-color: var(--interactive-accent);
+  color: var(--text-on-accent);
+}
+
+/* 星期与 42 格日历表 */
+.gz-weekday-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+  text-align: center;
+  padding: 2px 0;
+}
+
+.gz-weekday-cell {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.gz-weekday-cell.is-weekend {
+  color: var(--text-accent);
+}
+
+.gz-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 3px;
+}
+
+.gz-day-cell {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: auto !important;
+  min-height: 46px;
+  padding: 4px 2px 3px !important;
+  border-radius: 6px !important;
+  border: 1px solid transparent !important;
+  background-color: transparent !important;
+  box-shadow: none !important;
+  cursor: pointer;
+  transition: background-color 0.12s ease, border-color 0.12s ease;
+}
+
+.gz-day-cell:hover {
+  background-color: var(--background-modifier-hover) !important;
+}
+
+.gz-day-cell.is-outside {
+  opacity: 0.38;
+}
+
+.gz-day-cell.is-today {
+  border-color: var(--interactive-accent) !important;
+}
+
+.gz-day-cell.is-today .gz-cell-day-num {
+  color: var(--interactive-accent);
+  font-weight: 800;
+}
+
+.gz-day-cell.is-selected {
+  background-color: var(--interactive-accent) !important;
+  color: var(--text-on-accent) !important;
+}
+
+.gz-day-cell.is-selected .gz-cell-day-num,
+.gz-day-cell.is-selected .gz-cell-sub,
+.gz-day-cell.is-selected .gz-cell-jieqi-tag {
+  color: var(--text-on-accent) !important;
+}
+
+.gz-day-cell.is-selected .gz-note-dot {
+  background-color: var(--text-on-accent) !important;
+}
+
+.gz-cell-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 2px;
+  line-height: 1.15;
+}
+
+.gz-cell-day-num {
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--text-normal);
+  font-variant-numeric: tabular-nums;
+}
+
+.gz-cell-jieqi-tag {
+  font-size: 9px;
+  font-weight: 600;
+  color: var(--text-accent);
+  transform: scale(0.92);
+}
+
+.gz-cell-jieqi-tag.is-jie {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
+.gz-cell-sub {
+  font-size: 10.5px;
+  line-height: 1.2;
+  color: var(--text-muted);
+  margin-top: 1px;
+}
+
+.gz-day-cell.is-jie-boundary:not(.is-selected) .gz-cell-sub {
+  color: var(--text-accent);
+  font-weight: 600;
+}
+
+.gz-cell-dots {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  height: 5px;
+  margin-top: 1px;
+}
+
+.gz-note-dot {
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background-color: var(--interactive-accent);
+}
+
+/* =========================================================================
+   弹窗选择器 (Modal)
+   ========================================================================= */
+.modal.gz-picker-modal {
+  width: 410px;
+  max-width: 94vw;
+}
+
+.gz-modal-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+  padding-right: 22px;
+}
+
+.gz-modal-title {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+}
+
+.gz-target-toggle {
+  display: inline-flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 6px;
+  background-color: var(--background-secondary);
+}
+
+.gz-mini-tab {
+  height: 24px !important;
+  padding: 0 8px !important;
+  font-size: 11.5px;
+  border-radius: 4px !important;
+  border: none !important;
+  background: transparent !important;
+  box-shadow: none !important;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.gz-mini-tab.is-active {
+  background-color: var(--background-primary) !important;
+  color: var(--text-normal);
+  font-weight: 600;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.12) !important;
+}
+
+.gz-modal-footer {
+  margin-top: 12px;
+  padding-top: 10px;
+  border-top: 1px solid var(--background-modifier-border);
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.gz-modal-hint {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.gz-modal-btn-row {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gz-btn-primary,
+.gz-btn-secondary,
+.gz-btn-ghost {
+  font-size: 12.5px;
+  cursor: pointer;
+}
+
+/* =========================================================================
+   侧边栏常驻日历视图 (Sidebar View)
+   ========================================================================= */
+.gz-sidebar-container {
+  padding: 10px 12px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+}
+
+.gz-sidebar-detail-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--background-modifier-border);
+}
+
+.gz-output-card {
+  padding: 8px 10px;
+  border-radius: 8px;
+  background-color: var(--background-secondary);
+  border: 1px solid var(--background-modifier-border);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.gz-output-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.gz-output-badge {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.gz-link-btn {
+  height: 20px !important;
+  padding: 0 6px !important;
+  font-size: 11px;
+  border-radius: 4px !important;
+  cursor: pointer;
+}
+
+.gz-output-main-value {
+  font-size: 16px;
+  font-weight: 700;
+  color: var(--text-normal);
+  letter-spacing: 0.4px;
+  font-variant-numeric: tabular-nums;
+}
+
+.gz-output-compare {
+  font-size: 11.5px;
+  color: var(--text-muted);
+}
+
+.gz-matched-notes-section {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.gz-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-muted);
+}
+
+.gz-empty-notes {
+  font-size: 12px;
+  color: var(--text-faint);
+  padding: 6px 0;
+}
+
+.gz-matched-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.gz-matched-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  height: auto !important;
+  padding: 6px 8px !important;
+  border-radius: 6px !important;
+  background-color: var(--background-secondary) !important;
+  border: 1px solid transparent !important;
+  box-shadow: none !important;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gz-matched-item:hover {
+  border-color: var(--interactive-accent) !important;
+  background-color: var(--background-modifier-hover) !important;
+}
+
+.gz-matched-name {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: var(--text-normal);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gz-matched-tag {
+  flex-shrink: 0;
+  font-size: 10.5px;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background-color: var(--background-primary);
+  color: var(--text-muted);
+}
+
+/* 笔记属性栏旁的内联日历小图标：悬停或聚焦该行时自然浮现，点哪行即填哪行 */
+.gz-inline-prop-btn {
+  flex-shrink: 0;
+  margin-left: auto;
+  padding: 3px !important;
+  opacity: 0;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.metadata-property:hover .gz-inline-prop-btn,
+.metadata-property:focus-within .gz-inline-prop-btn {
+  opacity: 0.72;
+}
+
+.gz-inline-prop-btn:hover {
+  opacity: 1 !important;
+  color: var(--interactive-accent);
+}
