@@ -17,21 +17,22 @@ export interface RemoteUpdateInfo {
 
 interface InternalPluginsManager {
   manifests?: Record<string, Record<string, unknown>>;
+  plugins?: Record<string, { buildVersion?: string }>;
   disablePlugin?: (id: string) => Promise<void>;
   enablePlugin?: (id: string) => Promise<void>;
 }
 
 export class GanZhiPluginUpdater {
   private app: App;
-  private getCurrentVersion: () => string;
+  private installedVersion: string;
   private cachedInfo: RemoteUpdateInfo | null = null;
   private checkingPromise: Promise<RemoteUpdateInfo | null> | null = null;
   private updating = false;
   private listeners = new Set<(info: RemoteUpdateInfo | null) => void>();
 
-  constructor(app: App, getCurrentVersion: () => string) {
+  constructor(app: App, installedVersion: string) {
     this.app = app;
-    this.getCurrentVersion = getCurrentVersion;
+    this.installedVersion = installedVersion;
   }
 
   public onUpdateStateChange(cb: (info: RemoteUpdateInfo | null) => void): () => void {
@@ -51,7 +52,7 @@ export class GanZhiPluginUpdater {
 
   public getCachedUpdateInfo(): RemoteUpdateInfo | null {
     if (!this.cachedInfo) return null;
-    const current = this.getCurrentVersion();
+    const current = this.installedVersion;
     const hasUpdate = compareSemver(this.cachedInfo.latestVersion, current) > 0;
     return {
       ...this.cachedInfo,
@@ -94,7 +95,7 @@ export class GanZhiPluginUpdater {
   }
 
   private async performRemoteCheck(showToastIfLatest: boolean): Promise<RemoteUpdateInfo | null> {
-    const currentVersion = this.getCurrentVersion();
+    const currentVersion = this.installedVersion;
     let bestVersion = "";
     let releaseNotes = "";
 
@@ -252,8 +253,8 @@ export class GanZhiPluginUpdater {
       ]);
 
       const parsedManifest = JSON.parse(manifestRaw) as Record<string, unknown>;
-      if (parsedManifest.id !== PLUGIN_ID || typeof parsedManifest.version !== "string") {
-        throw new Error("下载的 manifest.json 校验未通过");
+      if (parsedManifest.id !== PLUGIN_ID || parsedManifest.version !== version) {
+        throw new Error(`下载的 manifest.json 与目标版本 v${version} 不匹配`);
       }
       if (mainJsRaw.length < 1000) {
         throw new Error("下载的 main.js 内容不完整");
@@ -281,33 +282,36 @@ export class GanZhiPluginUpdater {
       );
 
       // 3. 同步更新 Obsidian 内存中的插件名片缓存，使设置列表版本号立即刷新
-      const newVer = String(parsedManifest.version);
       const pluginsMgr = (this.app as unknown as { plugins?: InternalPluginsManager }).plugins;
       if (pluginsMgr?.manifests?.[PLUGIN_ID]) {
         Object.assign(pluginsMgr.manifests[PLUGIN_ID], parsedManifest);
       }
 
+      this.installedVersion = version;
       this.cachedInfo = {
-        currentVersion: newVer,
-        latestVersion: newVer,
+        currentVersion: version,
+        latestVersion: version,
         hasUpdate: false,
         checkedAt: Date.now(),
       };
       this.updating = false;
       this.notifyListeners();
 
-      new Notice(`🎉 GanZhi Calendar 已成功更新至 v${newVer}！`, 5000);
-
-      // 4. 异步执行插件无感热重载，立即运行新版本代码
+      // 在当前点击处理结束后重载，并确认正在运行的代码确实已切换。
       setTimeout(async () => {
         try {
           if (pluginsMgr?.disablePlugin && pluginsMgr?.enablePlugin) {
             await pluginsMgr.disablePlugin(PLUGIN_ID);
             await pluginsMgr.enablePlugin(PLUGIN_ID);
           }
+          if (pluginsMgr?.plugins?.[PLUGIN_ID]?.buildVersion === version) {
+            new Notice(`GanZhi Calendar 已成功更新至 v${version}！`, 5000);
+            return;
+          }
         } catch {
-          // 若热重载受限，用户下次重启自动加载新文件
+          // 新文件已写入，完整退出后重新打开 Obsidian 即可加载。
         }
+        new Notice(`GanZhi Calendar 已下载 v${version}。请完全退出并重新打开 Obsidian 以启用新版本。`, 8000);
       }, 80);
 
       return true;

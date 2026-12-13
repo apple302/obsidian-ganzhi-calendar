@@ -13,6 +13,7 @@ import {
 } from "./settings";
 import { GanZhiSidebarView, VIEW_TYPE_GANZHI_CALENDAR } from "./sidebarView";
 import { GanZhiPluginUpdater } from "./updater";
+import { version as buildVersion } from "../manifest.json";
 import {
   createVerticalPillarsElement,
   extractGanZhiLayoutMarker,
@@ -26,6 +27,7 @@ const EXCLUDED_PROPERTY_KEYS = new Set(["tags", "tag", "aliases", "alias", "cssc
 const EXCLUDED_PROPERTY_TYPES = new Set(["tags", "aliases", "multitext", "checkbox", "number"]);
 
 export default class GanZhiCalendarPlugin extends Plugin {
+  readonly buildVersion = buildVersion;
   settings!: GanZhiCalendarSettings;
   updater!: GanZhiPluginUpdater;
   private ribbonIconEl: HTMLElement | null = null;
@@ -38,7 +40,7 @@ export default class GanZhiCalendarPlugin extends Plugin {
     await this.loadSettings();
 
     // 初始化 GitHub 自动更新检测器，并在状态变化时即时刷新「第三方插件」页的升级按钮
-    this.updater = new GanZhiPluginUpdater(this.app, () => this.manifest.version);
+    this.updater = new GanZhiPluginUpdater(this.app, this.buildVersion);
     this.unsubscribeUpdater = this.updater.onUpdateStateChange(() => {
       this.refreshCommunityPluginsUpdateUI();
     });

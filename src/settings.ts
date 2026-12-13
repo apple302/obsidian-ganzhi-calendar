@@ -56,7 +56,7 @@ export class GanZhiCalendarSettingTab extends PluginSettingTab {
     titleLeft.createEl("h2", { text: "公历 / 干支双模日历设置" });
     titleLeft.createSpan({
       cls: "gz-version-badge",
-      text: `v${this.plugin.manifest.version}`,
+      text: `v${this.plugin.buildVersion}`,
     });
 
     const headerActions = headerRow.createDiv({ cls: "gz-setting-header-actions" });
