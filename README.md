@@ -1,8 +1,8 @@
-# GanZhi Calendar — Obsidian 公历 / 节气干支双模日历插件 (v1.3.1)
+# GanZhi Calendar — Obsidian 公历 / 节气干支双模日历插件 (v1.3.2)
 
 **GanZhi Calendar（公历干支双模日历）** 是一款专为 Obsidian 打造的双历选择与查阅插件。采用统一的公历+干支日历视图，按天干地支对应**五行（金、木、水、火、土）**着色展示，支持笔记中干支的**竖向三柱展示与横向自由切换**，点选日期后通过底部 **「公历」 / 「干支」** 极简双按钮一键输出 `2026-12-07` 或 `丙午-庚子-乙卯`，并内置 **GitHub 在线检查更新与一键热升级** 功能。
 
-- **当前版本**：`v1.3.1`
+- **当前版本**：`v1.3.2`
 - **支持年份范围**：`1900-01-01` ～ `2099-12-31`（完整 200 年跨度，纯离线天文历法计算，无需联网）
 - **适用平台**：Obsidian Desktop（macOS / Windows / Linux）& Mobile（iOS / Android），要求 Obsidian `>= 1.4.0`
 
@@ -33,6 +33,9 @@
 ---
 
 ## 📝 版本更新记录 (Changelog)
+
+### `v1.3.2`（2026-12-13）
+- 从插件设置页发起后续升级时，热重载成功后自动返回该插件设置页。
 
 ### `v1.3.1`（2026-12-13）
 - 设置页显示正在运行的插件版本。更新后若热重载未生效，提示完全退出并重新打开 Obsidian。
@@ -89,7 +92,7 @@
 
 ### 方式一：从 GitHub Releases 下载安装（推荐，无需 Node.js 环境）
 
-1. 前往本仓库右侧的 **[Releases](../../releases/latest)** 页面，下载最新版本的 `ganzhi-calendar-v1.3.1.zip`（或直接下载 `main.js`、`manifest.json`、`styles.css` 三个文件）。
+1. 前往本仓库右侧的 **[Releases](../../releases/latest)** 页面，下载最新版本的 `ganzhi-calendar-v1.3.2.zip`（或直接下载 `main.js`、`manifest.json`、`styles.css` 三个文件）。
 2. 打开你的 Obsidian 笔记库（Vault）根目录，进入 `.obsidian/plugins/` 目录（macOS 在访达中按 `Cmd + Shift + .` 显示隐藏目录；若无 `plugins` 文件夹请新建）。
 3. 解压并将 `ganzhi-calendar` 文件夹放入其中，确保目录结构如下：
    ```text

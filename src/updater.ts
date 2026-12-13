@@ -6,6 +6,7 @@ export { compareSemver, normalizeVersionTag };
 export const GITHUB_OWNER = "apple302";
 export const GITHUB_REPO = "obsidian-ganzhi-calendar";
 export const PLUGIN_ID = "ganzhi-calendar";
+const COMMUNITY_PLUGINS_TAB_ID = "community-plugins";
 
 export interface RemoteUpdateInfo {
   currentVersion: string;
@@ -20,6 +21,12 @@ interface InternalPluginsManager {
   plugins?: Record<string, { buildVersion?: string }>;
   disablePlugin?: (id: string) => Promise<void>;
   enablePlugin?: (id: string) => Promise<void>;
+}
+
+interface InternalSettings {
+  activeTab?: { id: string } | null;
+  modalEl?: HTMLElement;
+  openTabById?: (id: string) => unknown;
 }
 
 export class GanZhiPluginUpdater {
@@ -298,20 +305,8 @@ export class GanZhiPluginUpdater {
       this.notifyListeners();
 
       // 在当前点击处理结束后重载，并确认正在运行的代码确实已切换。
-      setTimeout(async () => {
-        try {
-          if (pluginsMgr?.disablePlugin && pluginsMgr?.enablePlugin) {
-            await pluginsMgr.disablePlugin(PLUGIN_ID);
-            await pluginsMgr.enablePlugin(PLUGIN_ID);
-          }
-          if (pluginsMgr?.plugins?.[PLUGIN_ID]?.buildVersion === version) {
-            new Notice(`GanZhi Calendar 已成功更新至 v${version}！`, 5000);
-            return;
-          }
-        } catch {
-          // 新文件已写入，完整退出后重新打开 Obsidian 即可加载。
-        }
-        new Notice(`GanZhi Calendar 已下载 v${version}。请完全退出并重新打开 Obsidian 以启用新版本。`, 8000);
+      setTimeout(() => {
+        void this.reloadInstalledVersion(version, pluginsMgr);
       }, 80);
 
       return true;
@@ -320,6 +315,44 @@ export class GanZhiPluginUpdater {
       this.notifyListeners();
       const msg = err instanceof Error ? err.message : String(err);
       new Notice(`更新失败：${msg}。请检查网络连接后重试。`, 6000);
+      return false;
+    }
+  }
+
+  private async reloadInstalledVersion(
+    version: string,
+    pluginsMgr?: InternalPluginsManager
+  ): Promise<void> {
+    try {
+      if (pluginsMgr?.disablePlugin && pluginsMgr.enablePlugin) {
+        // Obsidian 会清空正在卸载的插件设置页，先切到重载期间仍可使用的列表。
+        const restorePluginTab = this.switchSettingsTab(PLUGIN_ID, COMMUNITY_PLUGINS_TAB_ID);
+        await pluginsMgr.disablePlugin(PLUGIN_ID);
+        await pluginsMgr.enablePlugin(PLUGIN_ID);
+
+        if (pluginsMgr.plugins?.[PLUGIN_ID]?.buildVersion === version) {
+          if (restorePluginTab) {
+            this.switchSettingsTab(COMMUNITY_PLUGINS_TAB_ID, PLUGIN_ID);
+          }
+          new Notice(`GanZhi Calendar 已成功更新至 v${version}！`, 5000);
+          return;
+        }
+      }
+    } catch {
+      // 新文件已写入，完整退出后重新打开 Obsidian 即可加载。
+    }
+    new Notice(`GanZhi Calendar 已下载 v${version}。请完全退出并重新打开 Obsidian 以启用新版本。`, 8000);
+  }
+
+  private switchSettingsTab(fromId: string, toId: string): boolean {
+    const setting = (this.app as App & { setting?: InternalSettings }).setting;
+    if (!setting?.modalEl?.isConnected || setting.activeTab?.id !== fromId) return false;
+
+    try {
+      setting.openTabById?.(toId);
+      return setting.activeTab?.id === toId;
+    } catch {
+      // 旧版 Obsidian 的内部设置接口可能不同，仍继续重载插件。
       return false;
     }
   }
