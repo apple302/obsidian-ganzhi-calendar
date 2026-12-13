@@ -1,4 +1,4 @@
-import { RangeSetBuilder } from "@codemirror/state";
+import { ChangeSpec, EditorState, RangeSetBuilder } from "@codemirror/state";
 import {
   Decoration,
   DecorationSet,
@@ -8,8 +8,10 @@ import {
   WidgetType,
 } from "@codemirror/view";
 import {
+  HORIZONTAL_MARKER,
   LayoutScopeMode,
   NoteGanZhiLayout,
+  VERTICAL_MARKER,
   WuXing,
   createVerticalPillarsElement,
   findGanZhiDateMatches,
@@ -84,6 +86,34 @@ function isEditingInsideRange(view: EditorView, from: number, to: number): boole
   return false;
 }
 
+function preserveLayoutMarkersOnNewline(getSeparator: () => string) {
+  return EditorState.transactionFilter.of((transaction) => {
+    if (!transaction.docChanged || !transaction.isUserEvent("input")) return transaction;
+
+    const { doc } = transaction.startState;
+    const markerChanges: ChangeSpec[] = [];
+    transaction.changes.iterChanges((from, to, insertedFrom, insertedTo, inserted) => {
+      if (from !== to || inserted.lines < 2 || inserted.line(1).length !== 0) return;
+
+      const marker = doc.sliceString(from, from + 1);
+      if (marker !== HORIZONTAL_MARKER && marker !== VERTICAL_MARKER) return;
+
+      const prefix = doc.sliceString(doc.lineAt(from).from, from + 1);
+      const matches = findGanZhiDateMatches(prefix, getSeparator());
+      if (!matches.some((match) => match.to === prefix.length && match.markerLayout)) return;
+      if (transaction.newDoc.sliceString(insertedTo, insertedTo + 1) !== marker) return;
+
+      // 保留原本的换行及缩进，只把被移到下一行的标记放回干支后面。
+      markerChanges.push({ from: insertedFrom, insert: marker }, { from: insertedTo, to: insertedTo + 1 });
+    }, true);
+
+    // 合并为同一次编辑，CodeMirror 会同步映射光标并保留单步撤销。
+    return markerChanges.length > 0
+      ? [transaction, { changes: markerChanges, sequential: true }]
+      : transaction;
+  });
+}
+
 /**
  * CodeMirror 6 视图装饰器：
  * 同时支持「单次独立生效」（同一篇笔记内可同时并存横向与竖向干支）和「全局实时联动切换」
@@ -91,7 +121,7 @@ function isEditingInsideRange(view: EditorView, from: number, to: number): boole
 export function createGanZhiEditorExtension(
   getConfig: () => NoteGanZhiDisplayConfig
 ) {
-  return ViewPlugin.fromClass(
+  const decorations = ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
       private lastConfigKey = "";
@@ -192,6 +222,7 @@ export function createGanZhiEditorExtension(
       decorations: (v) => v.decorations,
     }
   );
+  return [preserveLayoutMarkersOnNewline(() => getConfig().separator), decorations];
 }
 
 /**

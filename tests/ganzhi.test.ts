@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
+import { EditorSelection, EditorState } from "@codemirror/state";
 import { Solar } from "lunar-typescript";
+import { createGanZhiEditorExtension } from "../src/editorDecoration";
 import {
   DI_ZHI,
   TIAN_GAN,
@@ -219,6 +221,52 @@ function runTests(): void {
   assert.equal(compareSemver("1.10.0", "1.2.9"), 1);
   assert.equal(normalizeVersionTag("v1.3.0"), "1.3.0");
   console.log("  ✔ [通过] GitHub 自动更新语义化版本号对比测试通过");
+
+  // 11. 在零宽标记的前后换行，横竖混排应保持原来的方向。
+  const ganZhiEditor = createGanZhiEditorExtension(() => ({
+    colorEnabled: true,
+    scopeMode: "per-insert",
+    globalLayout: "vertical",
+    separator: "·",
+  }));
+  for (const [first, second] of [[hMarked, vMarked], [vMarked, hMarked]]) {
+    for (const anchor of [first.length - 1, first.length]) {
+      const editor = EditorState.create({
+        doc: `${first}\n${second}`,
+        selection: { anchor },
+        extensions: ganZhiEditor,
+      });
+      const enter = editor.update(editor.replaceSelection("\n"), { userEvent: "input" });
+      assert.equal(enter.newDoc.toString(), `${first}\n\n${second}`);
+      assert.equal(enter.newSelection.main.head, first.length + 1);
+
+      const undo = enter.state.update({
+        changes: enter.changes.invert(editor.doc),
+        selection: editor.selection,
+        userEvent: "undo",
+      });
+      assert.equal(undo.newDoc.toString(), editor.doc.toString());
+      assert.equal(undo.newSelection.main.head, anchor);
+    }
+  }
+
+  const listLine = `- ${hMarked.replace(/-/g, "·")}`;
+  const plainLine = "普通文本\u200C";
+  const multiCursorEditor = EditorState.create({
+    doc: `${listLine}\n${plainLine}`,
+    selection: EditorSelection.create([
+      EditorSelection.cursor(listLine.length - 1),
+      EditorSelection.cursor(listLine.length + plainLine.length),
+    ]),
+    extensions: [ganZhiEditor, EditorState.allowMultipleSelections.of(true)],
+  });
+  const continuedList = multiCursorEditor.update(multiCursorEditor.replaceSelection("\n- "), { userEvent: "input" });
+  assert.equal(continuedList.newDoc.toString(), `${listLine}\n- \n普通文本\n- \u200C`);
+  assert.deepEqual(continuedList.newSelection.ranges.map((range) => range.head), [
+    listLine.length + 3,
+    continuedList.newDoc.length - 1,
+  ]);
+  console.log("  ✔ [通过] 干支行尾换行、撤销及多光标编辑保留原有方向标记");
 
   console.log("\n🎉 全部干支历法与五行着色测试 100% 通过！");
 }
