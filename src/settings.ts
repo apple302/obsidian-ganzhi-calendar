@@ -23,6 +23,8 @@ export interface GanZhiCalendarSettings {
   firstDayOfWeek: 0 | 1;
   /** 是否在笔记顶部属性行显示快捷日历图标（点哪行就填哪行） */
   showInlinePropertyButton: boolean;
+  /** 启动 Obsidian 时是否在后台自动检查 GitHub 新版本 */
+  autoCheckUpdates: boolean;
 }
 
 export const DEFAULT_SETTINGS: GanZhiCalendarSettings = {
@@ -34,6 +36,7 @@ export const DEFAULT_SETTINGS: GanZhiCalendarSettings = {
   ganzhiSeparator: "-",
   firstDayOfWeek: 1,
   showInlinePropertyButton: true,
+  autoCheckUpdates: true,
 };
 
 export class GanZhiCalendarSettingTab extends PluginSettingTab {
@@ -49,11 +52,60 @@ export class GanZhiCalendarSettingTab extends PluginSettingTab {
     containerEl.empty();
 
     const headerRow = containerEl.createDiv({ cls: "gz-setting-header-row" });
-    headerRow.createEl("h2", { text: "公历 / 干支双模日历设置" });
-    headerRow.createSpan({
+    const titleLeft = headerRow.createDiv({ cls: "gz-setting-title-left" });
+    titleLeft.createEl("h2", { text: "公历 / 干支双模日历设置" });
+    titleLeft.createSpan({
       cls: "gz-version-badge",
       text: `v${this.plugin.manifest.version}`,
     });
+
+    const headerActions = headerRow.createDiv({ cls: "gz-setting-header-actions" });
+    const cachedUpdate = this.plugin.updater.getCachedUpdateInfo();
+
+    if (cachedUpdate?.hasUpdate) {
+      const upgradeBtn = headerActions.createEl("button", {
+        cls: "mod-cta gz-header-upgrade-btn",
+        text: this.plugin.updater.isUpdating()
+          ? "升级中..."
+          : `升级 v${cachedUpdate.latestVersion}`,
+        attr: {
+          type: "button",
+          title: cachedUpdate.releaseNotes
+            ? `发现新版本 v${cachedUpdate.latestVersion}\n\n${cachedUpdate.releaseNotes}`
+            : `一键下载并升级到 v${cachedUpdate.latestVersion}`,
+        },
+      });
+      upgradeBtn.disabled = this.plugin.updater.isUpdating();
+      upgradeBtn.addEventListener("click", async () => {
+        upgradeBtn.disabled = true;
+        upgradeBtn.setText("升级中...");
+        await this.plugin.updater.performOneClickUpdate(cachedUpdate.latestVersion);
+      });
+    }
+
+    const checkBtn = headerActions.createEl("button", {
+      cls: "gz-header-check-btn",
+      text: "检查更新",
+      attr: { type: "button" },
+    });
+    checkBtn.addEventListener("click", async () => {
+      checkBtn.disabled = true;
+      checkBtn.setText("检查中...");
+      await this.plugin.updater.checkForUpdates(true, true);
+      this.display();
+    });
+
+    if (cachedUpdate?.hasUpdate && cachedUpdate.releaseNotes) {
+      const updateBanner = containerEl.createDiv({ cls: "gz-update-banner" });
+      updateBanner.createDiv({
+        cls: "gz-update-banner-title",
+        text: `✨ 发现新版本 v${cachedUpdate.latestVersion}（当前 v${cachedUpdate.currentVersion}）`,
+      });
+      updateBanner.createDiv({
+        cls: "gz-update-banner-notes",
+        text: cachedUpdate.releaseNotes,
+      });
+    }
 
     const ruleNote = containerEl.createDiv({ cls: "gz-setting-callout" });
     ruleNote.setText(
@@ -191,6 +243,20 @@ export class GanZhiCalendarSettingTab extends PluginSettingTab {
             this.plugin.settings.showInlinePropertyButton = value;
             await this.plugin.saveSettings();
             this.plugin.refreshInlinePropertyButtons();
+          })
+      );
+
+    new Setting(containerEl)
+      .setName("自动检查插件更新")
+      .setDesc(
+        "开启后自动检测 GitHub 仓库最新版本；若有更新，将在 Obsidian「第三方插件 → 已安装插件」列表中直接显示「升级」按钮。"
+      )
+      .addToggle((toggle) =>
+        toggle
+          .setValue(this.plugin.settings.autoCheckUpdates)
+          .onChange(async (value) => {
+            this.plugin.settings.autoCheckUpdates = value;
+            await this.plugin.saveSettings();
           })
       );
   }

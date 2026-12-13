@@ -12,6 +12,7 @@ import {
   GanZhiCalendarSettings,
 } from "./settings";
 import { GanZhiSidebarView, VIEW_TYPE_GANZHI_CALENDAR } from "./sidebarView";
+import { GanZhiPluginUpdater } from "./updater";
 import {
   createVerticalPillarsElement,
   extractGanZhiLayoutMarker,
@@ -26,12 +27,21 @@ const EXCLUDED_PROPERTY_TYPES = new Set(["tags", "aliases", "multitext", "checkb
 
 export default class GanZhiCalendarPlugin extends Plugin {
   settings!: GanZhiCalendarSettings;
+  updater!: GanZhiPluginUpdater;
   private ribbonIconEl: HTMLElement | null = null;
   private propertyObserver: MutationObserver | null = null;
   private propRefreshScheduled = false;
+  private startupUpdateTimer: number | null = null;
+  private unsubscribeUpdater: (() => void) | null = null;
 
   async onload(): Promise<void> {
     await this.loadSettings();
+
+    // 初始化 GitHub 自动更新检测器，并在状态变化时即时刷新「第三方插件」页的升级按钮
+    this.updater = new GanZhiPluginUpdater(this.app, () => this.manifest.version);
+    this.unsubscribeUpdater = this.updater.onUpdateStateChange(() => {
+      this.refreshCommunityPluginsUpdateUI();
+    });
 
     // 1. 注册侧边栏日历视图
     this.registerView(
@@ -135,26 +145,46 @@ export default class GanZhiCalendarPlugin extends Plugin {
       })
     );
 
-    // 7. 布局就绪后初始化侧边栏与属性监听
+    // 7. 布局就绪后初始化侧边栏、属性监听与后台静默更新检查
     this.app.workspace.onLayoutReady(async () => {
       await this.applySidebarVisibility(false);
       this.attachHeaderActionsToMarkdownViews();
       this.setupInlinePropertyObserver();
       this.refreshInlinePropertyButtons();
+      this.refreshCommunityPluginsUpdateUI();
+
+      if (this.settings.autoCheckUpdates) {
+        this.startupUpdateTimer = window.setTimeout(() => {
+          void this.updater.checkForUpdates(false, false);
+        }, 3500);
+      }
     });
   }
 
   onunload(): void {
+    if (this.startupUpdateTimer !== null) {
+      window.clearTimeout(this.startupUpdateTimer);
+      this.startupUpdateTimer = null;
+    }
+    this.unsubscribeUpdater?.();
+    this.unsubscribeUpdater = null;
     this.propertyObserver?.disconnect();
     this.propertyObserver = null;
     document
-      .querySelectorAll(".gz-inline-prop-btn, .gz-view-header-action, .gz-prop-wuxing-display")
+      .querySelectorAll(
+        ".gz-inline-prop-btn, .gz-view-header-action, .gz-prop-wuxing-display, .gz-community-update-btn"
+      )
       .forEach((el) => {
         el.remove();
       });
-    document.querySelectorAll(".metadata-property.has-gz-wuxing, .metadata-property.has-gz-vertical").forEach((el) => {
-      el.classList.remove("has-gz-wuxing", "has-gz-vertical");
+    document.querySelectorAll("[data-gz-check-hooked]").forEach((el) => {
+      el.removeAttribute("data-gz-check-hooked");
     });
+    document
+      .querySelectorAll(".metadata-property.has-gz-wuxing, .metadata-property.has-gz-vertical")
+      .forEach((el) => {
+        el.classList.remove("has-gz-wuxing", "has-gz-vertical");
+      });
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_GANZHI_CALENDAR);
   }
 
@@ -289,6 +319,7 @@ export default class GanZhiCalendarPlugin extends Plugin {
     requestAnimationFrame(() => {
       this.propRefreshScheduled = false;
       this.refreshInlinePropertyButtons();
+      this.refreshCommunityPluginsUpdateUI();
     });
   }
 
@@ -302,12 +333,16 @@ export default class GanZhiCalendarPlugin extends Plugin {
         // 忽略插件自身创建的节点变动，避免循环触发
         if (
           targetEl.closest(
-            ".gz-prop-wuxing-display, .gz-inline-prop-btn, .gz-calendar-widget"
+            ".gz-prop-wuxing-display, .gz-inline-prop-btn, .gz-calendar-widget, .gz-community-update-btn"
           )
         ) {
           continue;
         }
-        if (targetEl.closest(".metadata-container") || m.type === "childList") {
+        if (
+          targetEl.closest(".metadata-container") ||
+          targetEl.closest(".mod-settings") ||
+          m.type === "childList"
+        ) {
           this.schedulePropertyRefresh();
           break;
         }
@@ -318,6 +353,108 @@ export default class GanZhiCalendarPlugin extends Plugin {
       subtree: true,
       characterData: true,
     });
+  }
+
+  /**
+   * 集成 Obsidian 原生「设置 -> 第三方插件」页面：
+   * 1. 联动顶部「检查更新 (Check for updates)」按钮，点击时同步检查本插件 GitHub 更新；
+   * 2. 当检测到 GitHub 有新版本时，在「已安装插件」中本插件右侧控制区（••• 左侧蓝框位置）自动渲染原生「升级」按钮。
+   */
+  public refreshCommunityPluginsUpdateUI(): void {
+    const settingsModal = document.querySelector<HTMLElement>(".modal.mod-settings");
+    if (!settingsModal) return;
+
+    // 1. 挂载原生「检查更新」按钮联动监听
+    const buttons = settingsModal.querySelectorAll<HTMLButtonElement>(
+      ".setting-item-control button"
+    );
+    buttons.forEach((btn) => {
+      const text = (btn.textContent ?? "").trim();
+      if (
+        (text === "检查更新" || text === "Check for updates") &&
+        !btn.hasAttribute("data-gz-check-hooked")
+      ) {
+        btn.setAttribute("data-gz-check-hooked", "true");
+        btn.addEventListener(
+          "click",
+          () => {
+            void this.updater.checkForUpdates(true, false);
+          },
+          { passive: true }
+        );
+      }
+    });
+
+    // 2. 定位「已安装插件」列表中 GanZhi Calendar 所在行
+    const settingItems = settingsModal.querySelectorAll<HTMLElement>(
+      ".setting-item.mod-toggle, .installed-plugins-container .setting-item"
+    );
+    let ourPluginRow: HTMLElement | null = null;
+    settingItems.forEach((item) => {
+      const nameEl = item.querySelector<HTMLElement>(".setting-item-name");
+      const nameText = nameEl?.textContent ?? "";
+      if (nameText.includes("GanZhi Calendar")) {
+        ourPluginRow = item;
+      }
+    });
+
+    if (!ourPluginRow) return;
+
+    const rowEl: HTMLElement = ourPluginRow;
+    const controlEl = rowEl.querySelector<HTMLElement>(".setting-item-control");
+    if (!controlEl) return;
+
+    // 打开该页面时若尚未检查过更新，自动后台静默检查一次
+    const info = this.updater.getCachedUpdateInfo();
+    if (!info && this.settings.autoCheckUpdates) {
+      void this.updater.checkForUpdates(false, false);
+      return;
+    }
+
+    let updateBtn = controlEl.querySelector<HTMLButtonElement>(".gz-community-update-btn");
+
+    if (info?.hasUpdate) {
+      if (!updateBtn) {
+        updateBtn = document.createElement("button");
+        updateBtn.type = "button";
+        updateBtn.className = "mod-cta gz-community-update-btn";
+        controlEl.prepend(updateBtn);
+
+        updateBtn.addEventListener("click", async (evt) => {
+          evt.preventDefault();
+          evt.stopPropagation();
+          const latest = this.updater.getCachedUpdateInfo();
+          if (!latest?.hasUpdate) return;
+          const ok = await this.updater.performOneClickUpdate(latest.latestVersion);
+          if (ok) {
+            // 升级成功后实时更新本行显示的版本号文本，并移除升级按钮
+            const nameEl = rowEl.querySelector<HTMLElement>(".setting-item-name");
+            if (nameEl) {
+              const walker = document.createTreeWalker(nameEl, NodeFilter.SHOW_TEXT);
+              let n: Node | null;
+              while ((n = walker.nextNode())) {
+                if (n.nodeValue && /\bv?\d+\.\d+\.\d+\b/.test(n.nodeValue)) {
+                  n.nodeValue = n.nodeValue.replace(
+                    /\b(v?)\d+\.\d+\.\d+\b/,
+                    `$1${latest.latestVersion}`
+                  );
+                }
+              }
+            }
+            updateBtn?.remove();
+          }
+        });
+      }
+
+      const isUpdating = this.updater.isUpdating();
+      updateBtn.disabled = isUpdating;
+      updateBtn.textContent = isUpdating ? "升级中..." : `升级 v${info.latestVersion}`;
+      updateBtn.title = info.releaseNotes
+        ? `发现新版本 v${info.latestVersion}（点击一键升级）\n\n${info.releaseNotes}`
+        : `点击一键升级到最新版本 v${info.latestVersion}`;
+    } else {
+      updateBtn?.remove();
+    }
   }
 
   /**

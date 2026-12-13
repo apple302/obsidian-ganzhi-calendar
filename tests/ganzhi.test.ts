@@ -23,6 +23,7 @@ import {
   splitValidGanZhiPillars,
   stripGanZhiMarkers,
 } from "../src/wuxing";
+import { compareSemver, normalizeVersionTag } from "../src/semver";
 
 function runTests(): void {
   console.log("▶ 开始执行干支历法核心与边界单元测试...\n");
@@ -210,6 +211,14 @@ function runTests(): void {
     ["vertical", "vertical", "vertical"]
   );
   console.log("  ✔ [通过] 22 字干支五行归属、同篇横竖独立混排与全局实时联动双模式测试通过");
+
+  // 10. 验证自动更新版本号对比逻辑
+  assert.equal(compareSemver("1.3.0", "1.2.1"), 1);
+  assert.equal(compareSemver("v1.3.0", "1.3.0"), 0);
+  assert.equal(compareSemver("1.2.1", "1.2.2"), -1);
+  assert.equal(compareSemver("1.10.0", "1.2.9"), 1);
+  assert.equal(normalizeVersionTag("v1.3.0"), "1.3.0");
+  console.log("  ✔ [通过] GitHub 自动更新语义化版本号对比测试通过");
 
   console.log("\n🎉 全部干支历法与五行着色测试 100% 通过！");
 }

@@ -1,6 +1,6 @@
 {
   "name": "obsidian-ganzhi-calendar",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "description": "Obsidian 公历与传统节气干支双模日历插件：支持立春换年、十二节气交节当天换月，一键选择并输出 YYYY-MM-DD 或 年柱-月柱-日柱 至笔记属性与正文，支持可开关的侧边栏常驻双历面板。",
   "main": "main.js",
   "scripts": {
