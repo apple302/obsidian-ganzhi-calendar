@@ -5,8 +5,24 @@ import {
   EditorView,
   ViewPlugin,
   ViewUpdate,
+  WidgetType,
 } from "@codemirror/view";
-import { WuXing, findGanZhiDateCharSpans } from "./wuxing";
+import {
+  LayoutScopeMode,
+  NoteGanZhiLayout,
+  WuXing,
+  createVerticalPillarsElement,
+  findGanZhiDateMatches,
+  getCharWuXing,
+  resolveEffectiveGanZhiLayout,
+} from "./wuxing";
+
+export interface NoteGanZhiDisplayConfig {
+  colorEnabled: boolean;
+  scopeMode: LayoutScopeMode;
+  globalLayout: NoteGanZhiLayout;
+  separator: string;
+}
 
 const WUXING_DECORATIONS: Readonly<Record<WuXing, Decoration>> = {
   metal: Decoration.mark({ class: "gz-wx gz-wx-metal" }),
@@ -16,45 +32,160 @@ const WUXING_DECORATIONS: Readonly<Record<WuXing, Decoration>> = {
   earth: Decoration.mark({ class: "gz-wx gz-wx-earth" }),
 };
 
+class VerticalGanZhiWidget extends WidgetType {
+  constructor(
+    private readonly pillars: string[],
+    private readonly cleanText: string,
+    private readonly enableColor: boolean,
+    private readonly docPos: number
+  ) {
+    super();
+  }
+
+  eq(other: VerticalGanZhiWidget): boolean {
+    return (
+      this.cleanText === other.cleanText &&
+      this.enableColor === other.enableColor &&
+      this.docPos === other.docPos
+    );
+  }
+
+  toDOM(view: EditorView): HTMLElement {
+    const el = createVerticalPillarsElement(
+      this.pillars,
+      this.enableColor,
+      "gz-in-editor"
+    );
+    el.title = `${this.cleanText}（点击可展开编辑）`;
+
+    el.addEventListener("mousedown", (e) => {
+      if (e.button !== 0) return;
+      e.preventDefault();
+      view.dispatch({
+        selection: { anchor: this.docPos + 1 },
+      });
+      view.focus();
+    });
+
+    return el;
+  }
+}
+
+function isEditingInsideRange(view: EditorView, from: number, to: number): boolean {
+  for (const range of view.state.selection.ranges) {
+    if (!range.empty) {
+      if (range.from < to && range.to > from) {
+        return true;
+      }
+    } else if (range.head > from && range.head < to) {
+      return true;
+    }
+  }
+  return false;
+}
+
 /**
- * CodeMirror 6 视图装饰器：在笔记实时预览（Live Preview）与源码模式下，
- * 自动对形如「丙午-庚子-乙卯」的合法干支日期按字赋予五行颜色，绝不修改底层纯文本内容。
+ * CodeMirror 6 视图装饰器：
+ * 同时支持「单次独立生效」（同一篇笔记内可同时并存横向与竖向干支）和「全局实时联动切换」
  */
 export function createGanZhiEditorExtension(
-  getConfig: () => { enabled: boolean; separator: string }
+  getConfig: () => NoteGanZhiDisplayConfig
 ) {
   return ViewPlugin.fromClass(
     class {
       decorations: DecorationSet;
+      private lastConfigKey = "";
 
       constructor(view: EditorView) {
+        this.lastConfigKey = this.computeConfigKey();
         this.decorations = this.buildDecorations(view);
       }
 
       update(update: ViewUpdate): void {
-        if (update.docChanged || update.viewportChanged) {
+        const nextKey = this.computeConfigKey();
+        const configChanged = nextKey !== this.lastConfigKey;
+        if (
+          configChanged ||
+          update.docChanged ||
+          update.viewportChanged ||
+          update.selectionSet
+        ) {
+          this.lastConfigKey = nextKey;
           this.decorations = this.buildDecorations(update.view);
         }
       }
 
+      private computeConfigKey(): string {
+        const cfg = getConfig();
+        return `${cfg.colorEnabled}|${cfg.scopeMode}|${cfg.globalLayout}|${cfg.separator}`;
+      }
+
       private buildDecorations(view: EditorView): DecorationSet {
-        const { enabled, separator } = getConfig();
+        const { colorEnabled, scopeMode, globalLayout, separator } = getConfig();
         const builder = new RangeSetBuilder<Decoration>();
-        if (!enabled) {
-          return builder.finish();
-        }
+        const frontmatterEnd = this.findFrontmatterEndOffset(view);
 
         for (const { from, to } of view.visibleRanges) {
           const slice = view.state.doc.sliceString(from, to);
-          const spans = findGanZhiDateCharSpans(slice, separator);
-          for (const span of spans) {
-            const charFrom = from + span.index;
-            const charTo = charFrom + span.char.length;
-            builder.add(charFrom, charTo, WUXING_DECORATIONS[span.wuxing]);
+          const matches = findGanZhiDateMatches(slice, separator);
+
+          for (const m of matches) {
+            const absFrom = from + m.from;
+            const absTo = from + m.to;
+            const effectiveLayout = resolveEffectiveGanZhiLayout(
+              m.markerLayout,
+              scopeMode,
+              globalLayout
+            );
+
+            if (
+              effectiveLayout === "vertical" &&
+              absFrom >= frontmatterEnd &&
+              !isEditingInsideRange(view, absFrom, absTo)
+            ) {
+              builder.add(
+                absFrom,
+                absTo,
+                Decoration.replace({
+                  widget: new VerticalGanZhiWidget(
+                    m.pillars,
+                    m.cleanText,
+                    colorEnabled,
+                    absFrom
+                  ),
+                })
+              );
+            } else if (colorEnabled) {
+              for (let i = 0; i < m.raw.length; i++) {
+                const wx = getCharWuXing(m.raw[i]);
+                if (wx) {
+                  builder.add(
+                    absFrom + i,
+                    absFrom + i + 1,
+                    WUXING_DECORATIONS[wx]
+                  );
+                }
+              }
+            }
           }
         }
 
         return builder.finish();
+      }
+
+      private findFrontmatterEndOffset(view: EditorView): number {
+        const doc = view.state.doc;
+        if (doc.lines < 2) return 0;
+        const firstLine = doc.line(1).text.trim();
+        if (firstLine !== "---") return 0;
+        const maxScan = Math.min(doc.lines, 60);
+        for (let lineNo = 2; lineNo <= maxScan; lineNo++) {
+          const line = doc.line(lineNo);
+          if (line.text.trim() === "---") {
+            return line.to;
+          }
+        }
+        return 0;
       }
     },
     {
@@ -65,21 +196,20 @@ export function createGanZhiEditorExtension(
 
 /**
  * Markdown 阅读视图（Reading View）后处理器：
- * 对阅读模式下文本节点中出现的「丙午-庚子-乙卯」干支日期按五行着色（跳过代码块）
+ * 支持按单次独立标记或全局版式进行竖向/横向渲染
  */
 export function highlightGanZhiInElement(
   rootEl: HTMLElement,
-  getConfig: () => { enabled: boolean; separator: string }
+  getConfig: () => NoteGanZhiDisplayConfig
 ): void {
-  const { enabled, separator } = getConfig();
-  if (!enabled) return;
+  const { colorEnabled, scopeMode, globalLayout, separator } = getConfig();
 
   const walker = document.createTreeWalker(rootEl, NodeFilter.SHOW_TEXT, {
     acceptNode(node) {
       const parent = node.parentElement;
       if (!parent) return NodeFilter.FILTER_REJECT;
       if (
-        parent.closest("code, pre, a, script, style, .gz-wx") ||
+        parent.closest("code, pre, a, script, style, .gz-wx, .gz-pillars-vertical") ||
         !node.nodeValue ||
         node.nodeValue.length < 8
       ) {
@@ -97,36 +227,47 @@ export function highlightGanZhiInElement(
 
   for (const textNode of textNodes) {
     const raw = textNode.nodeValue ?? "";
-    const spans = findGanZhiDateCharSpans(raw, separator);
-    if (spans.length === 0) continue;
-
-    const spanByIndex = new Map<number, WuXing>();
-    for (const s of spans) {
-      spanByIndex.set(s.index, s.wuxing);
-    }
+    const matches = findGanZhiDateMatches(raw, separator);
+    if (matches.length === 0) continue;
 
     const frag = document.createDocumentFragment();
-    let plainBuf = "";
-    const flush = () => {
-      if (plainBuf) {
-        frag.appendChild(document.createTextNode(plainBuf));
-        plainBuf = "";
-      }
-    };
+    let cursor = 0;
 
-    for (let i = 0; i < raw.length; i++) {
-      const wx = spanByIndex.get(i);
-      if (wx) {
-        flush();
-        const el = document.createElement("span");
-        el.className = `gz-wx gz-wx-${wx}`;
-        el.textContent = raw[i];
-        frag.appendChild(el);
-      } else {
-        plainBuf += raw[i];
+    for (const m of matches) {
+      if (m.from > cursor) {
+        frag.appendChild(document.createTextNode(raw.slice(cursor, m.from)));
       }
+
+      const effectiveLayout = resolveEffectiveGanZhiLayout(
+        m.markerLayout,
+        scopeMode,
+        globalLayout
+      );
+
+      if (effectiveLayout === "vertical") {
+        frag.appendChild(
+          createVerticalPillarsElement(m.pillars, colorEnabled, "gz-in-reading")
+        );
+      } else {
+        for (const ch of m.cleanText) {
+          const wx = colorEnabled ? getCharWuXing(ch) : null;
+          if (wx) {
+            const el = document.createElement("span");
+            el.className = `gz-wx gz-wx-${wx}`;
+            el.textContent = ch;
+            frag.appendChild(el);
+          } else {
+            frag.appendChild(document.createTextNode(ch));
+          }
+        }
+      }
+
+      cursor = m.to;
     }
-    flush();
+
+    if (cursor < raw.length) {
+      frag.appendChild(document.createTextNode(raw.slice(cursor)));
+    }
 
     textNode.parentNode?.replaceChild(frag, textNode);
   }

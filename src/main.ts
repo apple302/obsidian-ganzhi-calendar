@@ -12,7 +12,13 @@ import {
   GanZhiCalendarSettings,
 } from "./settings";
 import { GanZhiSidebarView, VIEW_TYPE_GANZHI_CALENDAR } from "./sidebarView";
-import { isPureGanZhiValue, renderColoredGanZhi } from "./wuxing";
+import {
+  createVerticalPillarsElement,
+  extractGanZhiLayoutMarker,
+  renderColoredGanZhi,
+  resolveEffectiveGanZhiLayout,
+  splitValidGanZhiPillars,
+} from "./wuxing";
 
 /** 不适合挂载日期选择器的内置多值/布尔属性名或类型 */
 const EXCLUDED_PROPERTY_KEYS = new Set(["tags", "tag", "aliases", "alias", "cssclasses", "cssclass"]);
@@ -36,19 +42,18 @@ export default class GanZhiCalendarPlugin extends Plugin {
     // 2. 注册设置页
     this.addSettingTab(new GanZhiCalendarSettingTab(this.app, this));
 
-    // 3. 注册正文干支日期五行着色扩展（实时预览 / 源码模式 + 阅读视图）
-    this.registerEditorExtension(
-      createGanZhiEditorExtension(() => ({
-        enabled: this.settings.enableNoteWuXingColor,
-        separator: this.settings.ganzhiSeparator,
-      }))
-    );
+    // 3. 注册正文干支日期竖向/横向与五行着色扩展（支持单次独立生效与全局联动双模式）
+    const getNoteDisplayConfig = () => ({
+      colorEnabled: this.settings.enableNoteWuXingColor,
+      scopeMode: this.settings.layoutScopeMode,
+      globalLayout: this.settings.noteGanZhiLayout,
+      separator: this.settings.ganzhiSeparator,
+    });
+
+    this.registerEditorExtension(createGanZhiEditorExtension(getNoteDisplayConfig));
 
     this.registerMarkdownPostProcessor((el) => {
-      highlightGanZhiInElement(el, () => ({
-        enabled: this.settings.enableNoteWuXingColor,
-        separator: this.settings.ganzhiSeparator,
-      }));
+      highlightGanZhiInElement(el, getNoteDisplayConfig);
     });
 
     // 4. 核心命令：在哪里唤出，就在哪里插入
@@ -74,7 +79,13 @@ export default class GanZhiCalendarPlugin extends Plugin {
       name: "在当前光标处快速插入今日干支（年柱-月柱-日柱）",
       editorCallback: (editor) => {
         const info = getGanZhiFromDate(new Date(), this.settings.ganzhiSeparator);
-        insertDateAtEditorCursor(this.app, info, "ganzhi", editor);
+        insertDateAtEditorCursor(
+          this.app,
+          info,
+          "ganzhi",
+          editor,
+          this.settings.noteGanZhiLayout
+        );
       },
     });
 
@@ -141,8 +152,8 @@ export default class GanZhiCalendarPlugin extends Plugin {
       .forEach((el) => {
         el.remove();
       });
-    document.querySelectorAll(".metadata-property.has-gz-wuxing").forEach((el) => {
-      el.classList.remove("has-gz-wuxing");
+    document.querySelectorAll(".metadata-property.has-gz-wuxing, .metadata-property.has-gz-vertical").forEach((el) => {
+      el.classList.remove("has-gz-wuxing", "has-gz-vertical");
     });
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_GANZHI_CALENDAR);
   }
@@ -231,11 +242,17 @@ export default class GanZhiCalendarPlugin extends Plugin {
   }
 
   /**
-   * 刷新笔记属性栏与正文的干支五行着色显示
+   * 刷新笔记属性栏与正文的干支版式（竖版/横版）及五行着色显示
    */
   public refreshNoteWuXingDecorations(): void {
     this.refreshInlinePropertyButtons();
     this.app.workspace.updateOptions();
+    // 若当前存在阅读视图，触发重绘以即时切换横/竖版
+    this.app.workspace.getLeavesOfType("markdown").forEach((leaf) => {
+      if (leaf.view instanceof MarkdownView && leaf.view.getMode() === "preview") {
+        leaf.view.previewMode.rerender(true);
+      }
+    });
   }
 
   private attachHeaderActionsToMarkdownViews(): void {
@@ -322,13 +339,24 @@ export default class GanZhiCalendarPlugin extends Plugin {
       const valueContainer = row.querySelector<HTMLElement>(".metadata-property-value");
       if (!valueContainer) return;
 
-      // A. 处理属性值的干支五行五色展示层
+      // A. 处理属性值的干支版式（支持单次独立横竖标记与全局联动）与五行五色非破坏性展示层
       const longtextEl = valueContainer.querySelector<HTMLElement>(".metadata-input-longtext");
       let wuxingOverlay = valueContainer.querySelector<HTMLElement>(".gz-prop-wuxing-display");
 
-      if (this.settings.enableNoteWuXingColor && !isExcluded && longtextEl) {
+      const useColor = this.settings.enableNoteWuXingColor;
+
+      if (!isExcluded && longtextEl) {
         const rawText = (longtextEl.textContent ?? "").trim();
-        if (isPureGanZhiValue(rawText, this.settings.ganzhiSeparator)) {
+        const pillars = splitValidGanZhiPillars(rawText, this.settings.ganzhiSeparator);
+        const markerLayout = extractGanZhiLayoutMarker(rawText);
+        const effectiveLayout = resolveEffectiveGanZhiLayout(
+          markerLayout,
+          this.settings.layoutScopeMode,
+          this.settings.noteGanZhiLayout
+        );
+        const isVertical = effectiveLayout === "vertical";
+
+        if (pillars && (isVertical || useColor)) {
           if (!wuxingOverlay) {
             wuxingOverlay = document.createElement("div");
             wuxingOverlay.className = "gz-prop-wuxing-display";
@@ -338,18 +366,27 @@ export default class GanZhiCalendarPlugin extends Plugin {
             });
             valueContainer.insertBefore(wuxingOverlay, longtextEl);
           }
-          if (wuxingOverlay.getAttribute("data-gz-rendered") !== rawText) {
-            wuxingOverlay.setAttribute("data-gz-rendered", rawText);
-            renderColoredGanZhi(wuxingOverlay, rawText, true);
+          const cacheKey = `${rawText}|${effectiveLayout}|${useColor}`;
+          if (wuxingOverlay.getAttribute("data-gz-rendered") !== cacheKey) {
+            wuxingOverlay.setAttribute("data-gz-rendered", cacheKey);
+            wuxingOverlay.empty();
+            if (isVertical) {
+              wuxingOverlay.appendChild(
+                createVerticalPillarsElement(pillars, useColor, "gz-in-prop")
+              );
+            } else {
+              renderColoredGanZhi(wuxingOverlay, rawText, useColor);
+            }
           }
           row.classList.add("has-gz-wuxing");
+          row.classList.toggle("has-gz-vertical", isVertical);
         } else {
           wuxingOverlay?.remove();
-          row.classList.remove("has-gz-wuxing");
+          row.classList.remove("has-gz-wuxing", "has-gz-vertical");
         }
       } else {
         wuxingOverlay?.remove();
-        row.classList.remove("has-gz-wuxing");
+        row.classList.remove("has-gz-wuxing", "has-gz-vertical");
       }
 
       // B. 处理属性行右侧日历小图标

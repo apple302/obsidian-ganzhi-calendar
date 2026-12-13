@@ -403,14 +403,47 @@
   border-top: 1px solid var(--background-modifier-border);
 }
 
-.gz-modal-btn-row {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 10px;
+.gz-modal-footer-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.gz-layout-radios {
+  display: inline-flex;
+  align-items: center;
+  gap: 12px;
+  flex-shrink: 0;
+}
+
+.gz-radio-option {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-normal);
+  cursor: pointer;
+  user-select: none;
+}
+
+.gz-radio-option input[type="radio"] {
+  margin: 0;
+  accent-color: var(--interactive-accent);
+  cursor: pointer;
+}
+
+.gz-modal-actions-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
 }
 
 .gz-insert-choice-btn {
+  min-width: 86px;
   height: 34px !important;
+  padding: 0 16px !important;
   font-size: 13.5px;
   font-weight: 600;
   border-radius: 6px !important;
@@ -482,6 +515,16 @@
   border-radius: 4px !important;
   cursor: pointer;
   flex-shrink: 0;
+}
+
+.gz-sidebar-layout-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 6px;
+  border-top: 1px dashed var(--background-modifier-border);
 }
 
 .gz-matched-notes-section {
@@ -583,11 +626,62 @@
   text-overflow: ellipsis;
 }
 
-/* 非编辑聚焦态下隐藏原始单色文本节点、显示五行五色视图；一旦点击编辑则无缝切回原生输入框 */
+/* 非编辑聚焦态下隐藏原始单色文本节点、显示五行五色/竖排视图；一旦点击编辑则无缝切回原生输入框 */
 .metadata-property.has-gz-wuxing:not(:focus-within) .metadata-input-longtext {
   display: none !important;
 }
 
 .metadata-property:focus-within .gz-prop-wuxing-display {
   display: none !important;
+}
+
+/* 竖版属性行自适应两行干支高度，左侧属性名与右侧竖柱垂直居中对齐 */
+.metadata-property.has-gz-vertical:not(:focus-within) {
+  align-items: center !important;
+}
+
+.metadata-property.has-gz-vertical:not(:focus-within) .metadata-property-key {
+  align-self: center !important;
+}
+
+.metadata-property.has-gz-vertical:not(:focus-within) .metadata-property-value {
+  height: auto !important;
+  min-height: var(--input-height, 30px);
+  align-items: center !important;
+  overflow: visible !important;
+}
+
+/* =========================================================================
+   干支竖版组件样式（从左向右排柱，上天干、下地支，无额外小表头）
+   ========================================================================= */
+.gz-pillars-vertical {
+  display: inline-flex;
+  flex-direction: row;
+  align-items: center;
+  vertical-align: middle;
+  gap: 8px;
+  padding: 2px 2px;
+  line-height: 1.16;
+}
+
+.gz-pillars-vertical.gz-in-editor,
+.gz-pillars-vertical.gz-in-reading {
+  margin: 0 2px;
+  cursor: text;
+}
+
+.gz-pillar-col {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
+  line-height: 1.16;
+}
+
+.gz-pillar-char {
+  display: block;
+  text-align: center;
+  font-weight: 600;
+  line-height: 1.16;
 }

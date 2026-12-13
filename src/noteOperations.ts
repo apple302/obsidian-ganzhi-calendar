@@ -7,6 +7,11 @@ import {
   parseSolarDateString,
 } from "./ganzhi";
 import type { GanZhiCalendarSettings } from "./settings";
+import {
+  NoteGanZhiLayout,
+  attachGanZhiLayoutMarker,
+  stripGanZhiMarkers,
+} from "./wuxing";
 
 export interface MatchedNoteItem {
   file: TFile;
@@ -151,9 +156,12 @@ export async function writeDateToSpecificProperty(
   file: TFile,
   propertyName: string,
   info: GanZhiDateInfo,
-  mode: DateOutputMode
+  mode: DateOutputMode,
+  ganzhiLayout: NoteGanZhiLayout = "vertical"
 ): Promise<void> {
-  const outputValue = formatByOutputMode(info, mode);
+  const baseValue = formatByOutputMode(info, mode);
+  const outputValue =
+    mode === "ganzhi" ? attachGanZhiLayoutMarker(baseValue, ganzhiLayout) : baseValue;
 
   if (mode === "ganzhi") {
     await ensurePropertySupportsText(app, propertyName);
@@ -171,9 +179,12 @@ export function insertDateAtEditorCursor(
   app: App,
   info: GanZhiDateInfo,
   mode: DateOutputMode,
-  explicitEditor?: Editor
+  explicitEditor?: Editor,
+  ganzhiLayout: NoteGanZhiLayout = "vertical"
 ): boolean {
-  const text = formatByOutputMode(info, mode);
+  const baseText = formatByOutputMode(info, mode);
+  const text =
+    mode === "ganzhi" ? attachGanZhiLayoutMarker(baseText, ganzhiLayout) : baseText;
   const editor = explicitEditor ?? app.workspace.getActiveViewOfType(MarkdownView)?.editor;
   if (!editor) {
     new Notice("请先将光标放在需要插入日期的位置。");
@@ -225,7 +236,7 @@ export function scanMonthMatchedNotes(
         if (typeof rawVal !== "string" && typeof rawVal !== "number" && !(rawVal instanceof Date)) {
           continue;
         }
-        const strVal = String(rawVal).trim();
+        const strVal = stripGanZhiMarkers(String(rawVal).trim());
         if (!strVal) continue;
 
         const parsedSolar = parseSolarDateString(strVal);
@@ -258,7 +269,7 @@ export function scanMonthMatchedNotes(
     }
 
     if (!matchedInFm) {
-      const base = file.basename.trim();
+      const base = stripGanZhiMarkers(file.basename.trim());
       const parsedTitle = parseSolarDateString(base);
       if (parsedTitle && parsedTitle.year === year && parsedTitle.month === month) {
         const normalized = `${String(parsedTitle.year).padStart(4, "0")}-${String(

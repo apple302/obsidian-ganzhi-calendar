@@ -11,11 +11,17 @@ import {
 } from "../src/ganzhi";
 import {
   GANZHI_WUXING_MAP,
+  attachGanZhiLayoutMarker,
+  extractGanZhiLayoutMarker,
   findGanZhiDateCharSpans,
+  findGanZhiDateMatches,
   formatGanZhiWithWuXingNote,
   getCharWuXing,
   isPureGanZhiValue,
   isValidJiaZi,
+  resolveEffectiveGanZhiLayout,
+  splitValidGanZhiPillars,
+  stripGanZhiMarkers,
 } from "../src/wuxing";
 
 function runTests(): void {
@@ -159,7 +165,51 @@ function runTests(): void {
     spans.map((s) => `${s.char}:${s.wuxing}`),
     ["丙:fire", "午:fire", "庚:metal", "子:water", "乙:wood", "卯:wood"]
   );
-  console.log("  ✔ [通过] 22 字干支五行归属、六十甲子校验与正文无损着色定位测试通过");
+
+  // 8. 验证竖版三柱从左向右拆分与正文定位
+  assert.deepEqual(splitValidGanZhiPillars("丙午-己亥-辛亥"), ["丙午", "己亥", "辛亥"]);
+  assert.deepEqual(splitValidGanZhiPillars("丙午"), ["丙午"]);
+  assert.equal(splitValidGanZhiPillars("2026-12-07"), null);
+
+  const dateLineMatches = findGanZhiDateMatches("日期：丙午-庚子-辛酉", "-");
+  assert.equal(dateLineMatches.length, 1);
+  assert.deepEqual(dateLineMatches[0].pillars, ["丙午", "庚子", "辛酉"]);
+  assert.equal(dateLineMatches[0].raw, "丙午-庚子-辛酉");
+  assert.equal(dateLineMatches[0].markerLayout, null);
+
+  // 9. 验证「单次独立生效（同篇笔记横竖并存）」与「全局实时联动」双模式解析
+  const hMarked = attachGanZhiLayoutMarker("丙午-庚子-辛酉", "horizontal");
+  const vMarked = attachGanZhiLayoutMarker("丙午-己亥-辛亥", "vertical");
+  assert.equal(stripGanZhiMarkers(hMarked), "丙午-庚子-辛酉");
+  assert.equal(stripGanZhiMarkers(vMarked), "丙午-己亥-辛亥");
+  assert.equal(extractGanZhiLayoutMarker(hMarked), "horizontal");
+  assert.equal(extractGanZhiLayoutMarker(vMarked), "vertical");
+  assert.deepEqual(splitValidGanZhiPillars(hMarked), ["丙午", "庚子", "辛酉"]);
+
+  const mixedDoc = `第一处横排：${hMarked}；第二处竖排：${vMarked}；第三处历史无标记：丙午-庚子-乙卯。`;
+  const mixedMatches = findGanZhiDateMatches(mixedDoc, "-");
+  assert.equal(mixedMatches.length, 3);
+  // 单次独立生效模式下：第一处=横向，第二处=竖向，第三处(无标记)=默认竖向
+  assert.deepEqual(
+    mixedMatches.map((m) =>
+      resolveEffectiveGanZhiLayout(m.markerLayout, "per-insert", "vertical")
+    ),
+    ["horizontal", "vertical", "vertical"]
+  );
+  // 全局实时联动模式下：统一随全局方向切换为横向或竖向
+  assert.deepEqual(
+    mixedMatches.map((m) =>
+      resolveEffectiveGanZhiLayout(m.markerLayout, "global", "horizontal")
+    ),
+    ["horizontal", "horizontal", "horizontal"]
+  );
+  assert.deepEqual(
+    mixedMatches.map((m) =>
+      resolveEffectiveGanZhiLayout(m.markerLayout, "global", "vertical")
+    ),
+    ["vertical", "vertical", "vertical"]
+  );
+  console.log("  ✔ [通过] 22 字干支五行归属、同篇横竖独立混排与全局实时联动双模式测试通过");
 
   console.log("\n🎉 全部干支历法与五行着色测试 100% 通过！");
 }

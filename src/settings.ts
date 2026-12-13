@@ -1,9 +1,18 @@
 import { App, PluginSettingTab, Setting } from "obsidian";
 import type GanZhiCalendarPlugin from "./main";
+import type { LayoutScopeMode, NoteGanZhiLayout } from "./wuxing";
 
 export interface GanZhiCalendarSettings {
   /** 是否启用侧边栏常驻日历面板（支持随时开关） */
   enableSidebarCalendar: boolean;
+  /**
+   * 横向/竖向单选项的作用范围：
+   * - "per-insert"（默认）：单次独立生效（同一篇笔记内可同时存在竖向和横向干支，互不影响）
+   * - "global"：全局实时联动切换（切换横向/竖向时，统一改变所有笔记中已有干支的显示方向）
+   */
+  layoutScopeMode: LayoutScopeMode;
+  /** 全局联动模式下的当前展示方向："vertical" = 竖向（默认），"horizontal" = 横向 */
+  noteGanZhiLayout: NoteGanZhiLayout;
   /** 是否按干支对应五行（金木水火土）显示代表颜色 */
   enableWuXingColor: boolean;
   /** 是否同时对笔记顶部「笔记属性」及正文中的干支日期进行五行着色 */
@@ -18,6 +27,8 @@ export interface GanZhiCalendarSettings {
 
 export const DEFAULT_SETTINGS: GanZhiCalendarSettings = {
   enableSidebarCalendar: true,
+  layoutScopeMode: "per-insert",
+  noteGanZhiLayout: "vertical",
   enableWuXingColor: true,
   enableNoteWuXingColor: true,
   ganzhiSeparator: "-",
@@ -65,6 +76,43 @@ export class GanZhiCalendarSettingTab extends PluginSettingTab {
     }
 
     new Setting(containerEl)
+      .setName("横竖切换生效模式")
+      .setDesc(
+        "控制日历弹窗与侧边栏中「横向 / 竖向」单选框的作用方式：默认单次生效（同篇笔记可横竖混排）；也可改为全局联动。"
+      )
+      .addDropdown((dropdown) =>
+        dropdown
+          .addOption("per-insert", "单次生效")
+          .addOption("global", "全局联动")
+          .setValue(this.plugin.settings.layoutScopeMode)
+          .onChange(async (value) => {
+            this.plugin.settings.layoutScopeMode = value as LayoutScopeMode;
+            await this.plugin.saveSettings();
+            this.plugin.refreshNoteWuXingDecorations();
+            this.plugin.refreshSidebarView();
+            this.display();
+          })
+      );
+
+    if (this.plugin.settings.layoutScopeMode === "global") {
+      new Setting(containerEl)
+        .setName("当前全局干支方向")
+        .setDesc("与日历弹窗、侧边栏中的「横向 / 竖向」单选框实时双向同步。")
+        .addDropdown((dropdown) =>
+          dropdown
+            .addOption("vertical", "竖向")
+            .addOption("horizontal", "横向")
+            .setValue(this.plugin.settings.noteGanZhiLayout)
+            .onChange(async (value) => {
+              this.plugin.settings.noteGanZhiLayout = value as NoteGanZhiLayout;
+              await this.plugin.saveSettings();
+              this.plugin.refreshNoteWuXingDecorations();
+              this.plugin.refreshSidebarView();
+            })
+        );
+    }
+
+    new Setting(containerEl)
       .setName("启用侧边栏常驻日历面板")
       .setDesc("开启后在右侧边栏常驻显示公历+干支双历查阅面板；关闭后自动移除侧边栏视图与左侧图标。")
       .addToggle((toggle) =>
@@ -92,7 +140,7 @@ export class GanZhiCalendarSettingTab extends PluginSettingTab {
 
     new Setting(containerEl)
       .setName("同时为笔记属性与正文中的干支日期着色")
-      .setDesc("开启后，笔记顶部「笔记属性」与正文里的干支日期（如 丙午-庚子-乙卯）也会自动呈现五行颜色，且不修改底层纯文本。")
+      .setDesc("开启后，笔记顶部「笔记属性」与正文里的干支日期也会自动呈现五行颜色，且不修改底层纯文本。")
       .addToggle((toggle) =>
         toggle
           .setValue(this.plugin.settings.enableNoteWuXingColor)

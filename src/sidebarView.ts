@@ -2,7 +2,12 @@ import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
 import { GanZhiCalendarWidget } from "./calendarWidget";
 import { GanZhiDateInfo } from "./ganzhi";
 import { MatchedNoteItem, scanMonthMatchedNotes } from "./noteOperations";
-import { isPureGanZhiValue, renderColoredGanZhi } from "./wuxing";
+import {
+  NoteGanZhiLayout,
+  attachGanZhiLayoutMarker,
+  isPureGanZhiValue,
+  renderColoredGanZhi,
+} from "./wuxing";
 import type GanZhiCalendarPlugin from "./main";
 
 export const VIEW_TYPE_GANZHI_CALENDAR = "ganzhi-calendar-sidebar-view";
@@ -13,10 +18,12 @@ export class GanZhiSidebarView extends ItemView {
   private detailPanelEl!: HTMLElement;
   private monthMatchesCache: Map<string, MatchedNoteItem[]> = new Map();
   private cachedYearMonthKey = "";
+  private sidebarLayout: NoteGanZhiLayout = "vertical";
 
   constructor(leaf: WorkspaceLeaf, plugin: GanZhiCalendarPlugin) {
     super(leaf);
     this.plugin = plugin;
+    this.sidebarLayout = this.plugin.settings.noteGanZhiLayout;
   }
 
   getViewType(): string {
@@ -72,6 +79,7 @@ export class GanZhiSidebarView extends ItemView {
 
   public refreshFromSettings(): void {
     this.cachedYearMonthKey = "";
+    this.sidebarLayout = this.plugin.settings.noteGanZhiLayout;
     if (!this.widget) return;
     this.widget.updateConfig(
       this.plugin.settings.firstDayOfWeek,
@@ -108,10 +116,12 @@ export class GanZhiSidebarView extends ItemView {
     if (!this.detailPanelEl || !this.widget) return;
     this.detailPanelEl.empty();
 
+    this.sidebarLayout = this.plugin.settings.noteGanZhiLayout;
+
     const info: GanZhiDateInfo = this.widget.getSelectedInfo();
     const useColor = this.plugin.settings.enableWuXingColor;
 
-    // 1. 统一展示选中日期的公历与干支（各自可一键复制）
+    // 1. 统一展示选中日期的公历与干支（各自可一键复制）+ 干支横向/竖向单选栏
     const outputCard = this.detailPanelEl.createDiv({ cls: "gz-output-card" });
 
     const solarRow = outputCard.createDiv({ cls: "gz-dual-line" });
@@ -136,12 +146,28 @@ export class GanZhiSidebarView extends ItemView {
     const copyGzBtn = gzRow.createEl("button", {
       cls: "gz-link-btn",
       text: "复制",
-      attr: { type: "button", title: `复制干支：${info.ganzhiString}` },
+      attr: { type: "button", title: `按当前所选方向复制干支：${info.ganzhiString}` },
     });
     copyGzBtn.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(info.ganzhiString);
-      new Notice(`已复制：${info.ganzhiString}`);
+      const markedText = attachGanZhiLayoutMarker(info.ganzhiString, this.sidebarLayout);
+      await navigator.clipboard.writeText(markedText);
+      const dirText = this.sidebarLayout === "vertical" ? "竖向" : "横向";
+      new Notice(`已复制（${dirText}）：${info.ganzhiString}`);
     });
+
+    // 侧边栏干支展示方向单选栏（横向 / 竖向，默认竖向）
+    const layoutRow = outputCard.createDiv({ cls: "gz-sidebar-layout-row" });
+    layoutRow.createSpan({
+      cls: "gz-dual-line-label",
+      text:
+        this.plugin.settings.layoutScopeMode === "global"
+          ? "笔记干支"
+          : "复制方向",
+    });
+
+    const radioGroup = layoutRow.createDiv({ cls: "gz-layout-radios" });
+    this.createSidebarRadio(radioGroup, "horizontal", "横向");
+    this.createSidebarRadio(radioGroup, "vertical", "竖向");
 
     // 2. 当日关联笔记列表
     const matches =
@@ -178,6 +204,36 @@ export class GanZhiSidebarView extends ItemView {
         });
       }
     }
+  }
+
+  private createSidebarRadio(
+    container: HTMLElement,
+    value: NoteGanZhiLayout,
+    labelText: string
+  ): void {
+    const labelEl = container.createEl("label", { cls: "gz-radio-option" });
+    const inputEl = labelEl.createEl("input", {
+      attr: {
+        type: "radio",
+        name: "gz-sidebar-ganzhi-layout",
+        value,
+      },
+    });
+    inputEl.checked = this.sidebarLayout === value;
+    labelEl.createSpan({ cls: "gz-radio-text", text: labelText });
+
+    inputEl.addEventListener("change", async () => {
+      if (!inputEl.checked) return;
+      this.sidebarLayout = value;
+
+      // 始终记住用户上次选择的横竖方向
+      this.plugin.settings.noteGanZhiLayout = value;
+      await this.plugin.saveSettings();
+
+      if (this.plugin.settings.layoutScopeMode === "global") {
+        this.plugin.refreshNoteWuXingDecorations();
+      }
+    });
   }
 
   async onClose(): Promise<void> {
