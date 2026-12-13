@@ -1,5 +1,9 @@
 import { MarkdownView, Plugin, WorkspaceLeaf, setIcon } from "obsidian";
-import { DateOutputMode, getGanZhiFromDate } from "./ganzhi";
+import {
+  createGanZhiEditorExtension,
+  highlightGanZhiInElement,
+} from "./editorDecoration";
+import { getGanZhiFromDate } from "./ganzhi";
 import { getTargetMarkdownFile, insertDateAtEditorCursor } from "./noteOperations";
 import { GanZhiDatePickerModal } from "./pickerModal";
 import {
@@ -8,6 +12,7 @@ import {
   GanZhiCalendarSettings,
 } from "./settings";
 import { GanZhiSidebarView, VIEW_TYPE_GANZHI_CALENDAR } from "./sidebarView";
+import { isPureGanZhiValue, renderColoredGanZhi } from "./wuxing";
 
 /** 不适合挂载日期选择器的内置多值/布尔属性名或类型 */
 const EXCLUDED_PROPERTY_KEYS = new Set(["tags", "tag", "aliases", "alias", "cssclasses", "cssclass"]);
@@ -17,6 +22,7 @@ export default class GanZhiCalendarPlugin extends Plugin {
   settings!: GanZhiCalendarSettings;
   private ribbonIconEl: HTMLElement | null = null;
   private propertyObserver: MutationObserver | null = null;
+  private propRefreshScheduled = false;
 
   async onload(): Promise<void> {
     await this.loadSettings();
@@ -30,7 +36,22 @@ export default class GanZhiCalendarPlugin extends Plugin {
     // 2. 注册设置页
     this.addSettingTab(new GanZhiCalendarSettingTab(this.app, this));
 
-    // 3. 核心命令：在哪里唤出，就在哪里插入（若当前焦点在某行属性上则填入该属性，否则插入编辑器光标处）
+    // 3. 注册正文干支日期五行着色扩展（实时预览 / 源码模式 + 阅读视图）
+    this.registerEditorExtension(
+      createGanZhiEditorExtension(() => ({
+        enabled: this.settings.enableNoteWuXingColor,
+        separator: this.settings.ganzhiSeparator,
+      }))
+    );
+
+    this.registerMarkdownPostProcessor((el) => {
+      highlightGanZhiInElement(el, () => ({
+        enabled: this.settings.enableNoteWuXingColor,
+        separator: this.settings.ganzhiSeparator,
+      }));
+    });
+
+    // 4. 核心命令：在哪里唤出，就在哪里插入
     this.addCommand({
       id: "open-ganzhi-date-picker",
       name: "在当前位置打开公历 / 干支日历选择器",
@@ -67,7 +88,7 @@ export default class GanZhiCalendarPlugin extends Plugin {
       },
     });
 
-    // 4. 正文编辑器右键菜单：在右键光标所在位置直接打开日历并插入
+    // 5. 正文编辑器右键菜单
     this.registerEvent(
       this.app.workspace.on("editor-menu", (menu, editor, info) => {
         menu.addItem((item) => {
@@ -84,7 +105,7 @@ export default class GanZhiCalendarPlugin extends Plugin {
       })
     );
 
-    // 5. 挂载笔记右上角图标与属性行内联日历图标
+    // 6. 挂载笔记右上角图标与属性行内联日历图标及属性五行着色
     this.registerEvent(
       this.app.workspace.on("layout-change", () => {
         this.attachHeaderActionsToMarkdownViews();
@@ -97,8 +118,13 @@ export default class GanZhiCalendarPlugin extends Plugin {
         this.refreshInlinePropertyButtons();
       })
     );
+    this.registerEvent(
+      this.app.metadataCache.on("changed", () => {
+        this.schedulePropertyRefresh();
+      })
+    );
 
-    // 6. 布局就绪后初始化侧边栏与属性监听
+    // 7. 布局就绪后初始化侧边栏与属性监听
     this.app.workspace.onLayoutReady(async () => {
       await this.applySidebarVisibility(false);
       this.attachHeaderActionsToMarkdownViews();
@@ -110,17 +136,17 @@ export default class GanZhiCalendarPlugin extends Plugin {
   onunload(): void {
     this.propertyObserver?.disconnect();
     this.propertyObserver = null;
-    document.querySelectorAll(".gz-inline-prop-btn, .gz-view-header-action").forEach((el) => {
-      el.remove();
+    document
+      .querySelectorAll(".gz-inline-prop-btn, .gz-view-header-action, .gz-prop-wuxing-display")
+      .forEach((el) => {
+        el.remove();
+      });
+    document.querySelectorAll(".metadata-property.has-gz-wuxing").forEach((el) => {
+      el.classList.remove("has-gz-wuxing");
     });
     this.app.workspace.detachLeavesOfType(VIEW_TYPE_GANZHI_CALENDAR);
   }
 
-  /**
-   * 自动感知当前上下文：
-   * - 如果焦点正处于顶部「笔记属性」某一行内，直接填入那一行属性；
-   * - 否则直接插入到正文当前光标位置。
-   */
   private openPickerAtCurrentContext(explicitView?: MarkdownView): void {
     const activeEl = document.activeElement;
     const focusedPropRow =
@@ -205,8 +231,13 @@ export default class GanZhiCalendarPlugin extends Plugin {
   }
 
   /**
-   * 笔记右上角日历图标：保留鼠标按下前的当前焦点上下文（属性行或正文光标），点开即就地插入
+   * 刷新笔记属性栏与正文的干支五行着色显示
    */
+  public refreshNoteWuXingDecorations(): void {
+    this.refreshInlinePropertyButtons();
+    this.app.workspace.updateOptions();
+  }
+
   private attachHeaderActionsToMarkdownViews(): void {
     const leaves = this.app.workspace.getLeavesOfType("markdown");
     for (const leaf of leaves) {
@@ -221,7 +252,6 @@ export default class GanZhiCalendarPlugin extends Plugin {
       btn.setAttribute("aria-label", "在当前光标或焦点属性处插入公历 / 干支日期");
       setIcon(btn, "calendar-days");
 
-      // 使用 mousedown 阻止焦点丢失，从而准确识别用户原先正停留在哪一行属性或正文光标处
       btn.addEventListener("mousedown", (evt) => {
         evt.preventDefault();
       });
@@ -236,26 +266,48 @@ export default class GanZhiCalendarPlugin extends Plugin {
     }
   }
 
+  private schedulePropertyRefresh(): void {
+    if (this.propRefreshScheduled) return;
+    this.propRefreshScheduled = true;
+    requestAnimationFrame(() => {
+      this.propRefreshScheduled = false;
+      this.refreshInlinePropertyButtons();
+    });
+  }
+
   private setupInlinePropertyObserver(): void {
     this.propertyObserver?.disconnect();
-    this.propertyObserver = new MutationObserver(() => {
-      this.refreshInlinePropertyButtons();
+    this.propertyObserver = new MutationObserver((mutations) => {
+      for (const m of mutations) {
+        const targetEl =
+          m.target instanceof HTMLElement ? m.target : m.target.parentElement;
+        if (!targetEl) continue;
+        // 忽略插件自身创建的节点变动，避免循环触发
+        if (
+          targetEl.closest(
+            ".gz-prop-wuxing-display, .gz-inline-prop-btn, .gz-calendar-widget"
+          )
+        ) {
+          continue;
+        }
+        if (targetEl.closest(".metadata-container") || m.type === "childList") {
+          this.schedulePropertyRefresh();
+          break;
+        }
+      }
     });
     this.propertyObserver.observe(document.body, {
       childList: true,
       subtree: true,
+      characterData: true,
     });
   }
 
   /**
-   * 在每一行单值属性（文本 / 日期）右侧提供轻巧的日历图标，鼠标悬停或聚焦该行时显现，点哪行就填哪行
+   * 1. 在每一行单值属性右侧提供轻巧的日历图标（点哪行就填哪行）
+   * 2. 对值为干支（如「丙午-庚子-乙卯」或「丙午」）的属性行渲染非破坏性五行五色视图
    */
   public refreshInlinePropertyButtons(): void {
-    if (!this.settings.showInlinePropertyButton) {
-      document.querySelectorAll(".gz-inline-prop-btn").forEach((el) => el.remove());
-      return;
-    }
-
     const propRows = document.querySelectorAll(".metadata-property");
     propRows.forEach((row) => {
       const propName = this.extractPropertyNameFromRow(row);
@@ -267,13 +319,46 @@ export default class GanZhiCalendarPlugin extends Plugin {
         EXCLUDED_PROPERTY_TYPES.has(propType) ||
         Boolean(row.querySelector('input[type="checkbox"], input[type="number"]'));
 
-      if (isExcluded) {
+      const valueContainer = row.querySelector<HTMLElement>(".metadata-property-value");
+      if (!valueContainer) return;
+
+      // A. 处理属性值的干支五行五色展示层
+      const longtextEl = valueContainer.querySelector<HTMLElement>(".metadata-input-longtext");
+      let wuxingOverlay = valueContainer.querySelector<HTMLElement>(".gz-prop-wuxing-display");
+
+      if (this.settings.enableNoteWuXingColor && !isExcluded && longtextEl) {
+        const rawText = (longtextEl.textContent ?? "").trim();
+        if (isPureGanZhiValue(rawText, this.settings.ganzhiSeparator)) {
+          if (!wuxingOverlay) {
+            wuxingOverlay = document.createElement("div");
+            wuxingOverlay.className = "gz-prop-wuxing-display";
+            wuxingOverlay.addEventListener("click", (e) => {
+              e.preventDefault();
+              longtextEl.focus();
+            });
+            valueContainer.insertBefore(wuxingOverlay, longtextEl);
+          }
+          if (wuxingOverlay.getAttribute("data-gz-rendered") !== rawText) {
+            wuxingOverlay.setAttribute("data-gz-rendered", rawText);
+            renderColoredGanZhi(wuxingOverlay, rawText, true);
+          }
+          row.classList.add("has-gz-wuxing");
+        } else {
+          wuxingOverlay?.remove();
+          row.classList.remove("has-gz-wuxing");
+        }
+      } else {
+        wuxingOverlay?.remove();
+        row.classList.remove("has-gz-wuxing");
+      }
+
+      // B. 处理属性行右侧日历小图标
+      if (!this.settings.showInlinePropertyButton || isExcluded) {
         row.querySelector(".gz-inline-prop-btn")?.remove();
         return;
       }
 
-      const valueContainer = row.querySelector(".metadata-property-value");
-      if (!valueContainer || valueContainer.querySelector(".gz-inline-prop-btn")) {
+      if (valueContainer.querySelector(".gz-inline-prop-btn")) {
         return;
       }
 
@@ -292,18 +377,10 @@ export default class GanZhiCalendarPlugin extends Plugin {
           document.activeElement.blur();
         }
         const file = getTargetMarkdownFile(this.app);
-        const currentText = valueContainer.textContent?.trim() ?? "";
-        const looksLikeGanZhi = /[甲乙丙丁戊己庚辛壬癸][子丑寅卯辰巳午未申酉戌亥]/.test(
-          currentText
-        );
-        const preferredMode: DateOutputMode = looksLikeGanZhi
-          ? "ganzhi"
-          : this.settings.defaultOutputMode;
 
         new GanZhiDatePickerModal(this.app, this, {
           targetFile: file,
           propertyName: latestPropName,
-          initialMode: preferredMode,
         }).open();
       });
 

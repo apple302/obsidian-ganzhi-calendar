@@ -1,27 +1,23 @@
 import {
   CalendarGridCell,
-  DateOutputMode,
   GanZhiDateInfo,
   WEEKDAY_CN,
   buildMonthGrid,
   getGanZhiDateInfo,
 } from "./ganzhi";
+import { formatGanZhiWithWuXingNote, renderColoredGanZhi } from "./wuxing";
 
 export interface CalendarWidgetOptions {
   initialYear: number;
   initialMonth: number;
   initialDay: number;
-  initialMode: DateOutputMode;
   firstDayOfWeek: 0 | 1;
   ganzhiSeparator: string;
+  enableWuXingColor?: boolean;
   /** 获取某年某月每天关联笔记数量的回调（供侧边栏打点使用） */
   getNoteCounts?: (year: number, month: number) => Map<string, number>;
-  /** 切换输出格式（公历 / 干支）时触发 */
-  onModeChange?: (mode: DateOutputMode, selectedInfo: GanZhiDateInfo) => void;
   /** 单击选中某一天时触发 */
-  onSelectDate?: (info: GanZhiDateInfo, mode: DateOutputMode) => void;
-  /** 双击某一天时触发（供弹窗快速确认） */
-  onConfirmDate?: (info: GanZhiDateInfo, mode: DateOutputMode) => void;
+  onSelectDate?: (info: GanZhiDateInfo) => void;
   /** 切换浏览年月时触发 */
   onMonthChange?: (year: number, month: number) => void;
 }
@@ -35,7 +31,6 @@ export class GanZhiCalendarWidget {
   private selectedYear: number;
   private selectedMonth: number;
   private selectedDay: number;
-  private outputMode: DateOutputMode;
 
   constructor(containerEl: HTMLElement, opts: CalendarWidgetOptions) {
     this.containerEl = containerEl;
@@ -45,7 +40,6 @@ export class GanZhiCalendarWidget {
     this.selectedYear = opts.initialYear;
     this.selectedMonth = opts.initialMonth;
     this.selectedDay = opts.initialDay;
-    this.outputMode = opts.initialMode;
   }
 
   public getSelectedInfo(): GanZhiDateInfo {
@@ -57,20 +51,15 @@ export class GanZhiCalendarWidget {
     );
   }
 
-  public getOutputMode(): DateOutputMode {
-    return this.outputMode;
-  }
-
-  public setOutputMode(mode: DateOutputMode): void {
-    this.outputMode = mode;
-    this.render();
-  }
-
-  public updateConfig(firstDayOfWeek: 0 | 1, ganzhiSeparator: string, defaultMode?: DateOutputMode): void {
+  public updateConfig(
+    firstDayOfWeek: 0 | 1,
+    ganzhiSeparator: string,
+    enableWuXingColor?: boolean
+  ): void {
     this.opts.firstDayOfWeek = firstDayOfWeek;
     this.opts.ganzhiSeparator = ganzhiSeparator;
-    if (defaultMode) {
-      this.outputMode = defaultMode;
+    if (enableWuXingColor !== undefined) {
+      this.opts.enableWuXingColor = enableWuXingColor;
     }
     this.render();
   }
@@ -84,7 +73,7 @@ export class GanZhiCalendarWidget {
     this.selectedDay = now.getDate();
     this.render();
     this.opts.onMonthChange?.(this.viewYear, this.viewMonth);
-    this.opts.onSelectDate?.(this.getSelectedInfo(), this.outputMode);
+    this.opts.onSelectDate?.(this.getSelectedInfo());
   }
 
   public getViewYearMonth(): { year: number; month: number } {
@@ -96,39 +85,9 @@ export class GanZhiCalendarWidget {
     this.containerEl.addClass("gz-calendar-widget");
 
     const selectedInfo = this.getSelectedInfo();
+    const useColor = this.opts.enableWuXingColor !== false;
 
-    // 1. 顶部输出格式双模切换条（公历 2026-12-07  vs  干支 丙午-庚子-乙卯）
-    const modeSwitchEl = this.containerEl.createDiv({ cls: "gz-mode-switch" });
-
-    const solarBtn = modeSwitchEl.createEl("button", {
-      cls: `gz-mode-btn ${this.outputMode === "solar" ? "is-active" : ""}`,
-      attr: { type: "button", title: "点击切换为输出公历数字格式" },
-    });
-    solarBtn.createSpan({ cls: "gz-mode-label", text: "公历" });
-    solarBtn.createSpan({ cls: "gz-mode-preview", text: selectedInfo.solarString });
-    solarBtn.addEventListener("click", () => {
-      if (this.outputMode !== "solar") {
-        this.outputMode = "solar";
-        this.render();
-        this.opts.onModeChange?.(this.outputMode, this.getSelectedInfo());
-      }
-    });
-
-    const ganzhiBtn = modeSwitchEl.createEl("button", {
-      cls: `gz-mode-btn ${this.outputMode === "ganzhi" ? "is-active" : ""}`,
-      attr: { type: "button", title: "点击切换为输出节气干支格式" },
-    });
-    ganzhiBtn.createSpan({ cls: "gz-mode-label", text: "干支" });
-    ganzhiBtn.createSpan({ cls: "gz-mode-preview", text: selectedInfo.ganzhiString });
-    ganzhiBtn.addEventListener("click", () => {
-      if (this.outputMode !== "ganzhi") {
-        this.outputMode = "ganzhi";
-        this.render();
-        this.opts.onModeChange?.(this.outputMode, this.getSelectedInfo());
-      }
-    });
-
-    // 2. 年月导航栏（支持前后翻页 + 下拉直达 + 回到今天）
+    // 1. 年月导航栏（支持前后翻页 + 1900~2099 下拉直达 + 回到今天）
     const navBar = this.containerEl.createDiv({ cls: "gz-nav-bar" });
 
     const leftNav = navBar.createDiv({ cls: "gz-nav-group" });
@@ -146,7 +105,6 @@ export class GanZhiCalendarWidget {
     });
     prevMonthBtn.addEventListener("click", () => this.shiftMonth(-1));
 
-    // 年月下拉快选器（支持 1900 ~ 2099 完整两百年跨度）
     const MIN_YEAR = 1900;
     const MAX_YEAR = 2099;
     const centerSelectors = navBar.createDiv({ cls: "gz-nav-selectors" });
@@ -204,12 +162,15 @@ export class GanZhiCalendarWidget {
     });
     todayBtn.addEventListener("click", () => this.jumpToToday());
 
-    // 3. 当前选中日的干支与节气副标题横幅
+    // 2. 当前选中日的干支（五行着色）与节气副标题横幅
     const subBanner = this.containerEl.createDiv({ cls: "gz-sub-banner" });
-    subBanner.createSpan({
-      cls: "gz-sub-pillars",
-      text: `${selectedInfo.yearGanZhi}年 · ${selectedInfo.monthGanZhi}月 · ${selectedInfo.dayGanZhi}日`,
-    });
+    const pillarsSpan = subBanner.createSpan({ cls: "gz-sub-pillars" });
+    renderColoredGanZhi(
+      pillarsSpan,
+      `${selectedInfo.yearGanZhi}年 · ${selectedInfo.monthGanZhi}月 · ${selectedInfo.dayGanZhi}日`,
+      useColor
+    );
+
     const metaRight = subBanner.createSpan({ cls: "gz-sub-lunar" });
     if (selectedInfo.jieQi) {
       metaRight.createSpan({
@@ -221,7 +182,7 @@ export class GanZhiCalendarWidget {
       text: `农历${selectedInfo.lunarMonthDay} ${selectedInfo.weekdayCn}`,
     });
 
-    // 4. 星期表头
+    // 3. 星期表头
     const weekdayRow = this.containerEl.createDiv({ cls: "gz-weekday-row" });
     for (let i = 0; i < 7; i++) {
       const wdIdx = (this.opts.firstDayOfWeek + i) % 7;
@@ -232,7 +193,7 @@ export class GanZhiCalendarWidget {
       });
     }
 
-    // 5. 42 格双历网格
+    // 4. 42 格统一双历网格
     const cells = buildMonthGrid(
       this.viewYear,
       this.viewMonth,
@@ -243,14 +204,15 @@ export class GanZhiCalendarWidget {
 
     const gridEl = this.containerEl.createDiv({ cls: "gz-days-grid" });
     for (const cell of cells) {
-      this.renderDayCell(gridEl, cell, noteCounts);
+      this.renderDayCell(gridEl, cell, noteCounts, useColor);
     }
   }
 
   private renderDayCell(
     gridEl: HTMLElement,
     cell: CalendarGridCell,
-    noteCounts?: Map<string, number>
+    noteCounts: Map<string, number> | undefined,
+    useColor: boolean
   ): void {
     const { info, isCurrentMonth, isToday } = cell;
     const isSelected =
@@ -268,7 +230,7 @@ export class GanZhiCalendarWidget {
 
     const tooltipParts = [
       `公历：${info.solarString}（${info.weekdayCn}）`,
-      `干支：${info.ganzhiString}`,
+      `干支：${formatGanZhiWithWuXingNote(info.ganzhiString)}`,
       `农历：${info.lunarMonthDay}`,
     ];
     if (info.jieQi) {
@@ -285,7 +247,6 @@ export class GanZhiCalendarWidget {
       },
     });
 
-    // 上排：公历日号（若是十二节换月日，右上角点缀节气名微标）
     const topRow = cellEl.createDiv({ cls: "gz-cell-top" });
     topRow.createSpan({ cls: "gz-cell-day-num", text: String(info.day) });
     if (info.jieQi) {
@@ -295,17 +256,9 @@ export class GanZhiCalendarWidget {
       });
     }
 
-    // 下排：干支模式下优先突出“日干支”（换月首日显示“月柱/日柱”提示或高亮日柱），公历模式下也展示日干支方便对照
-    const subText =
-      this.outputMode === "ganzhi"
-        ? info.dayGanZhi
-        : `${info.dayGanZhi}`;
-    cellEl.createDiv({
-      cls: "gz-cell-sub",
-      text: subText,
-    });
+    const subEl = cellEl.createDiv({ cls: "gz-cell-sub" });
+    renderColoredGanZhi(subEl, info.dayGanZhi, useColor);
 
-    // 底部笔记关联圆点（最多显示 3 个圆点）
     const count = isCurrentMonth ? noteCounts?.get(info.solarString) ?? 0 : 0;
     const dotsRow = cellEl.createDiv({ cls: "gz-cell-dots" });
     if (count > 0) {
@@ -326,11 +279,7 @@ export class GanZhiCalendarWidget {
       if (monthShifted) {
         this.opts.onMonthChange?.(this.viewYear, this.viewMonth);
       }
-      this.opts.onSelectDate?.(info, this.outputMode);
-    });
-
-    cellEl.addEventListener("dblclick", () => {
-      this.opts.onConfirmDate?.(info, this.outputMode);
+      this.opts.onSelectDate?.(info);
     });
   }
 
@@ -349,6 +298,6 @@ export class GanZhiCalendarWidget {
     this.selectedDay = Math.min(this.selectedDay, maxDay);
     this.render();
     this.opts.onMonthChange?.(this.viewYear, this.viewMonth);
-    this.opts.onSelectDate?.(this.getSelectedInfo(), this.outputMode);
+    this.opts.onSelectDate?.(this.getSelectedInfo());
   }
 }

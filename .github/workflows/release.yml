@@ -29,9 +29,24 @@ jobs:
       - name: Build & Package plugin
         run: npm run pack
 
+      - name: Extract Release Notes from CHANGELOG.md
+        run: |
+          node -e '
+            const fs = require("fs");
+            const tag = process.env.GITHUB_REF_NAME.replace(/^v/, "");
+            const md = fs.existsSync("CHANGELOG.md") ? fs.readFileSync("CHANGELOG.md", "utf8") : "";
+            const esc = tag.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+            const re = new RegExp(`## \\[${esc}\\][^\\n]*\\n([\\s\\S]*?)(?=\\n---\\n|\\n## \\[|$)`);
+            const m = re.exec(md);
+            const notes = m ? m[1].trim() : `Release v${tag}`;
+            fs.writeFileSync("dist/release-notes.md", notes);
+          '
+
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
+          name: "v${{ github.ref_name }}"
+          body_path: dist/release-notes.md
           files: |
             main.js
             manifest.json

@@ -1,12 +1,22 @@
 import assert from "node:assert/strict";
 import { Solar } from "lunar-typescript";
 import {
+  DI_ZHI,
+  TIAN_GAN,
   buildMonthGrid,
   formatByOutputMode,
   getGanZhiDateInfo,
   getYearJieDays,
   parseSolarDateString,
 } from "../src/ganzhi";
+import {
+  GANZHI_WUXING_MAP,
+  findGanZhiDateCharSpans,
+  formatGanZhiWithWuXingNote,
+  getCharWuXing,
+  isPureGanZhiValue,
+  isValidJiaZi,
+} from "../src/wuxing";
 
 function runTests(): void {
   console.log("▶ 开始执行干支历法核心与边界单元测试...\n");
@@ -115,7 +125,43 @@ function runTests(): void {
   assert.equal(parseSolarDateString("丙午-庚子-乙卯"), null);
   console.log("  ✔ [通过] 42 格月历矩阵构建与公历字符串解析测试通过");
 
-  console.log("\n🎉 全部干支历法测试 100% 通过！");
+  // 7. 验证十天干 + 十二地支共 22 字五行归属与干支日期识别
+  assert.equal(Object.keys(GANZHI_WUXING_MAP).length, 22);
+  for (const g of TIAN_GAN) {
+    assert.ok(getCharWuXing(g), `天干 ${g} 必须有五行映射`);
+  }
+  for (const z of DI_ZHI) {
+    assert.ok(getCharWuXing(z), `地支 ${z} 必须有五行映射`);
+  }
+  // 逐类精确核对：木(甲乙寅卯)、火(丙丁巳午)、土(戊己辰戌丑未)、金(庚辛申酉)、水(壬癸亥子)
+  for (const ch of ["甲", "乙", "寅", "卯"]) assert.equal(getCharWuXing(ch), "wood");
+  for (const ch of ["丙", "丁", "巳", "午"]) assert.equal(getCharWuXing(ch), "fire");
+  for (const ch of ["戊", "己", "辰", "戌", "丑", "未"]) assert.equal(getCharWuXing(ch), "earth");
+  for (const ch of ["庚", "辛", "申", "酉"]) assert.equal(getCharWuXing(ch), "metal");
+  for (const ch of ["壬", "癸", "亥", "子"]) assert.equal(getCharWuXing(ch), "water");
+
+  assert.equal(isValidJiaZi("甲子"), true);
+  assert.equal(isValidJiaZi("丙午"), true);
+  assert.equal(isValidJiaZi("甲丑"), false, "阳干配阴支不属于六十甲子");
+  assert.equal(isPureGanZhiValue("丙午-庚子-乙卯"), true);
+  assert.equal(isPureGanZhiValue("丙午"), true);
+  assert.equal(isPureGanZhiValue("未来孩子"), false, "普通中文词语绝不能误判为干支");
+
+  assert.equal(
+    formatGanZhiWithWuXingNote("丙午-庚子-乙卯"),
+    "丙(火)午(火)-庚(金)子(水)-乙(木)卯(木)"
+  );
+
+  const sampleBody = "今日记录：丙午-庚子-乙卯，未来可期，甲丑-庚子-乙卯不合法不应匹配。";
+  const spans = findGanZhiDateCharSpans(sampleBody, "-");
+  assert.equal(spans.length, 6, "只应匹配合法的 丙午-庚子-乙卯 共 6 个干支字");
+  assert.deepEqual(
+    spans.map((s) => `${s.char}:${s.wuxing}`),
+    ["丙:fire", "午:fire", "庚:metal", "子:water", "乙:wood", "卯:wood"]
+  );
+  console.log("  ✔ [通过] 22 字干支五行归属、六十甲子校验与正文无损着色定位测试通过");
+
+  console.log("\n🎉 全部干支历法与五行着色测试 100% 通过！");
 }
 
 runTests();

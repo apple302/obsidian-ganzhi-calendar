@@ -1,7 +1,8 @@
 import { ItemView, Notice, WorkspaceLeaf } from "obsidian";
 import { GanZhiCalendarWidget } from "./calendarWidget";
-import { DateOutputMode, GanZhiDateInfo, formatByOutputMode } from "./ganzhi";
+import { GanZhiDateInfo } from "./ganzhi";
 import { MatchedNoteItem, scanMonthMatchedNotes } from "./noteOperations";
+import { isPureGanZhiValue, renderColoredGanZhi } from "./wuxing";
 import type GanZhiCalendarPlugin from "./main";
 
 export const VIEW_TYPE_GANZHI_CALENDAR = "ganzhi-calendar-sidebar-view";
@@ -55,11 +56,10 @@ export class GanZhiSidebarView extends ItemView {
       initialYear: now.getFullYear(),
       initialMonth: now.getMonth() + 1,
       initialDay: now.getDate(),
-      initialMode: this.plugin.settings.defaultOutputMode,
       firstDayOfWeek: this.plugin.settings.firstDayOfWeek,
       ganzhiSeparator: this.plugin.settings.ganzhiSeparator,
+      enableWuXingColor: this.plugin.settings.enableWuXingColor,
       getNoteCounts: (year, month) => this.getNoteCountsForMonth(year, month),
-      onModeChange: () => this.renderDetailPanel(),
       onSelectDate: () => this.renderDetailPanel(),
       onMonthChange: () => {
         this.cachedYearMonthKey = "";
@@ -76,7 +76,7 @@ export class GanZhiSidebarView extends ItemView {
     this.widget.updateConfig(
       this.plugin.settings.firstDayOfWeek,
       this.plugin.settings.ganzhiSeparator,
-      this.plugin.settings.defaultOutputMode
+      this.plugin.settings.enableWuXingColor
     );
     this.renderDetailPanel();
   }
@@ -109,40 +109,41 @@ export class GanZhiSidebarView extends ItemView {
     this.detailPanelEl.empty();
 
     const info: GanZhiDateInfo = this.widget.getSelectedInfo();
-    const mode: DateOutputMode = this.widget.getOutputMode();
-    const currentFormatted = formatByOutputMode(info, mode);
+    const useColor = this.plugin.settings.enableWuXingColor;
 
-    // 1. 当前选中日期对照卡片（带一键复制）
+    // 1. 统一展示选中日期的公历与干支（各自可一键复制）
     const outputCard = this.detailPanelEl.createDiv({ cls: "gz-output-card" });
-    const outputTop = outputCard.createDiv({ cls: "gz-output-card-header" });
-    outputTop.createSpan({
-      cls: "gz-output-badge",
-      text: mode === "ganzhi" ? "当前选定（干支）" : "当前选定（公历）",
-    });
 
-    const copyLink = outputTop.createEl("button", {
+    const solarRow = outputCard.createDiv({ cls: "gz-dual-line" });
+    const solarLeft = solarRow.createDiv({ cls: "gz-dual-line-left" });
+    solarLeft.createSpan({ cls: "gz-dual-line-label", text: "公历" });
+    solarLeft.createSpan({ cls: "gz-dual-line-val", text: info.solarString });
+    const copySolarBtn = solarRow.createEl("button", {
       cls: "gz-link-btn",
       text: "复制",
-      attr: { type: "button", title: "复制当前日期文本" },
+      attr: { type: "button", title: `复制公历：${info.solarString}` },
     });
-    copyLink.addEventListener("click", async () => {
-      await navigator.clipboard.writeText(currentFormatted);
-      new Notice(`已复制：${currentFormatted}`);
-    });
-
-    outputCard.createDiv({
-      cls: "gz-output-main-value",
-      text: currentFormatted,
+    copySolarBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(info.solarString);
+      new Notice(`已复制：${info.solarString}`);
     });
 
-    const dualCompare = outputCard.createDiv({ cls: "gz-output-compare" });
-    dualCompare.setText(
-      mode === "ganzhi"
-        ? `对应公历：${info.solarString}`
-        : `对应干支：${info.ganzhiString}`
-    );
+    const gzRow = outputCard.createDiv({ cls: "gz-dual-line" });
+    const gzLeft = gzRow.createDiv({ cls: "gz-dual-line-left" });
+    gzLeft.createSpan({ cls: "gz-dual-line-label", text: "干支" });
+    const gzValSpan = gzLeft.createSpan({ cls: "gz-dual-line-val" });
+    renderColoredGanZhi(gzValSpan, info.ganzhiString, useColor);
+    const copyGzBtn = gzRow.createEl("button", {
+      cls: "gz-link-btn",
+      text: "复制",
+      attr: { type: "button", title: `复制干支：${info.ganzhiString}` },
+    });
+    copyGzBtn.addEventListener("click", async () => {
+      await navigator.clipboard.writeText(info.ganzhiString);
+      new Notice(`已复制：${info.ganzhiString}`);
+    });
 
-    // 2. 当日关联笔记列表（仅展示检索结果，点击可跳转）
+    // 2. 当日关联笔记列表
     const matches =
       this.ensureMonthMatches(info.year, info.month).get(info.solarString) ?? [];
 
@@ -165,7 +166,12 @@ export class GanZhiSidebarView extends ItemView {
           attr: { type: "button", title: item.file.path },
         });
         row.createSpan({ cls: "gz-matched-name", text: item.file.basename });
-        row.createSpan({ cls: "gz-matched-tag", text: item.matchedValue });
+        const tagSpan = row.createSpan({ cls: "gz-matched-tag" });
+        if (isPureGanZhiValue(item.matchedValue, this.plugin.settings.ganzhiSeparator)) {
+          renderColoredGanZhi(tagSpan, item.matchedValue, useColor);
+        } else {
+          tagSpan.setText(item.matchedValue);
+        }
         row.addEventListener("click", async () => {
           const leaf = this.app.workspace.getLeaf(false);
           await leaf.openFile(item.file);
